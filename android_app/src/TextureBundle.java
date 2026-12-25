@@ -67,6 +67,18 @@ final class TextureBundle extends BundleArchive {
     }
     private static native int[] decodeAstc(byte[] data,int width,int height,int block);
     android.graphics.Bitmap bitmap()throws IOException{
+        return android.graphics.Bitmap.createBitmap(argb(),width,height,android.graphics.Bitmap.Config.ARGB_8888);
+    }
+    // PNG transfer only. A translucent foil may still use RGB when alpha is zero.
+    android.graphics.Bitmap pngBitmap()throws IOException{
+        int[] argb=argb();
+        android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(width,height,android.graphics.Bitmap.Config.ARGB_8888);
+        bitmap.setPremultiplied(false);
+        bitmap.setPixels(argb,0,width,0,0,width,height);
+        return bitmap;
+    }
+    // Channel-packed maps must not be premultiplied by Android's Bitmap.
+    int[] argb()throws IOException{
         byte[] data=pixels();int[] argb;
         if(format==10||format==12){
             argb=BlockColors.decode(data,width,height,format==12);
@@ -94,7 +106,7 @@ final class TextureBundle extends BundleArchive {
             argb=decodeAstc(data,width,height,new int[]{4,5,6,8,10,12}[index]);
             if(argb==null)throw new IOException("ASTC 贴图无法解码");
         }
-        return android.graphics.Bitmap.createBitmap(argb,width,height,android.graphics.Bitmap.Config.ARGB_8888);
+        return argb;
     }
     byte[] pixels(){return genericTree==null?files.get(stream):genericPixels;}
     byte[] replace(byte[] rgba)throws IOException{

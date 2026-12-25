@@ -110,7 +110,7 @@ function voiceControls(element,index,play,replace){
     slider.disabled=false;draw();
     return buffer;
    }catch(e){
-    if(revision===row.revision){row.failed=true;note.textContent='波形读取失败，点试听使用系统播放器'}
+    if(revision===row.revision){row.failed=true;note.textContent='波形不可用'}
    }finally{if(revision===row.revision)row.pending=null}
   })();
   return row.pending;

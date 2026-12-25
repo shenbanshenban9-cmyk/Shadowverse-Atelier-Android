@@ -45,10 +45,11 @@ vec2 radial(vec2 scale,vec2 offset,vec2 scroll,float spin,float spiral,bool fiel
              radius*scale.y+spiral*angle+offset.y)+scroll*t;
 }
 void main(){
- vec3 color=texture(art,p).rgb;
  vec3 primary=texture(maps,vec3(p,0.0)).rgb;
  vec3 secondary=texture(maps,vec3(p,1.0)).rgb;
  vec2 warp1=${warp[0]}, warp2=${warp[1]};
+ vec2 offset=(warp1*primary.b+warp2*${material.secondary?'secondary':'primary'}.b)*vec2(.5,-.5);
+ vec3 color=texture(art,p+offset).rgb;
  ${layers.map((l,i)=>{
    const channel='rgb'[order(l)];
    const coverage=material.secondary?'max(primary.'+channel+',secondary.'+channel+'*0.5)':'primary.'+channel;
@@ -86,6 +87,7 @@ void main(){
    gl.uniform1i(gl.getUniformLocation(program,name),unit);
   }
   bind(0,gl.TEXTURE_2D,'art');
+  for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,face);
   bind(1,gl.TEXTURE_2D_ARRAY,'maps');
   const tile=document.createElement('canvas'),size=384;tile.width=tile.height=size;

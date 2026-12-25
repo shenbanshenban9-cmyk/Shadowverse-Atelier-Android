@@ -15,57 +15,19 @@ public final class GameReadService extends Binder {
     @Override protected boolean onTransact(int code,Parcel data,Parcel reply,int flags){
         if(code==IBinder.INTERFACE_TRANSACTION){reply.writeString(TOKEN);return true;}
         if(code==16777115){System.exit(0);return true;}
-        if(code==4){
-            java.util.Map<File,File> originals=new java.util.LinkedHashMap<>(),replacements=new java.util.LinkedHashMap<>();
-            java.util.List<File> committed=new java.util.ArrayList<>();
-            java.util.Set<File> retained=new java.util.HashSet<>();
+        if(code==4||code==14){
             try{
                 data.enforceInterface(TOKEN);
-                File root=new File(data.readString()).getCanonicalFile();
+                File root=new File(data.readString());
                 if(!GameDirectories.supported(root))throw new SecurityException("仅允许写入已支持的游戏 files 目录");
-                ParcelFileDescriptor fd=ParcelFileDescriptor.CREATOR.createFromParcel(data);long total=0;
-                try(java.util.zip.ZipInputStream zip=new java.util.zip.ZipInputStream(new ParcelFileDescriptor.AutoCloseInputStream(fd))){
-                    java.util.zip.ZipEntry entry;
-                    while((entry=zip.getNextEntry())!=null){
-                        String name=entry.getName();if(!name.startsWith("dat/"))continue;
-                        if(!name.matches("dat/[A-Za-z0-9]{2}/[A-Za-z0-9]{16,128}"))throw new IOException("无效资源路径");
-                        File target=new File(root,name).getCanonicalFile();
-                        if(!target.getPath().startsWith(root.getPath()+"/dat/")||!target.isFile()||replacements.containsKey(target))throw new IOException("资源不存在或重复");
-                        File incoming=File.createTempFile(".atelier-new-",".tmp",target.getParentFile());replacements.put(target,incoming);
-                        long size=0;
-                        try(java.io.FileOutputStream out=new java.io.FileOutputStream(incoming)){
-                            byte[] buffer=new byte[65536];int count;
-                            while((count=zip.read(buffer))!=-1){
-                                total+=count;size+=count;
-                                if(size>512L*1024*1024||total>2L*1024*1024*1024)throw new IOException("单次资源过大，请分批写入");
-                                out.write(buffer,0,count);
-                            }
-                            out.getFD().sync();
-                        }
-                        if(size==0)throw new IOException("资源文件为空");
-                        File original=File.createTempFile(".atelier-rollback-",".tmp",target.getParentFile());originals.put(target,original);
-                        try(java.io.FileInputStream in=new java.io.FileInputStream(target);java.io.FileOutputStream out=new java.io.FileOutputStream(original)){
-                            byte[] buffer=new byte[65536];int count;while((count=in.read(buffer))!=-1)out.write(buffer,0,count);out.getFD().sync();
-                        }
-                    }
-                }
-                if(replacements.isEmpty())throw new IOException("没有可写入的资源");
-                for(File target:replacements.keySet())if(!java.util.Arrays.equals(hash(target),hash(originals.get(target))))throw new IOException("游戏资源正在变化，请关闭游戏后重试");
-                for(java.util.Map.Entry<File,File> item:replacements.entrySet()){
-                    move(item.getValue(),item.getKey());committed.add(item.getKey());
-                }
-                reply.writeNoException();reply.writeInt(committed.size());
-            }catch(Exception e){
-                String rollback="";
-                for(int i=committed.size()-1;i>=0;i--){
-                    File target=committed.get(i),original=originals.get(target);
-                    try{move(original,target);}catch(Exception failure){retained.add(original);rollback+="；恢复副本保留于 "+original.getPath();}
-                }
-                reply.writeException(new IllegalStateException(e.getMessage()+rollback));
-            }finally{
-                for(File file:replacements.values())file.delete();
-                for(File file:originals.values())if(!retained.contains(file))file.delete();
-            }
+                root=root.getCanonicalFile();
+                String index=code==14?data.readString():null;
+                int count=code==14?data.readInt():-1;
+                if(code==14&&(index==null||count<1))throw new IOException("导入缺少游戏索引");
+                ParcelFileDescriptor fd=ParcelFileDescriptor.CREATOR.createFromParcel(data);
+                int written=ResourceTransaction.apply(root,new ParcelFileDescriptor.AutoCloseInputStream(fd),index,count);
+                reply.writeNoException();reply.writeInt(written);
+            }catch(Exception e){reply.writeException(new IllegalStateException(e.getMessage()));}
             return true;
         }
         if(code==2||code==3){
@@ -89,6 +51,19 @@ public final class GameReadService extends Binder {
             }catch(Exception e){reply.writeException(e instanceof RuntimeException?(RuntimeException)e:new IllegalStateException(e.getMessage()));}
             return true;
         }
+        // Keep the legacy service codes unused. A stale service must never
+        // interpret a volume migration as the old whole-archive deletion.
+        if(code>=10 && code<=13){
+            try{
+                data.enforceInterface(TOKEN);
+                File root=new File(data.readString()).getCanonicalFile();
+                String base=new File("/storage/emulated/0").getCanonicalPath();
+                if(!root.getPath().startsWith(base+"/")||root.getPath().startsWith(base+"/Android/")||root.getPath().equals(base+"/Android"))
+                    throw new SecurityException("备份目录必须在共享存储内");
+                originals(root,code,data,reply);
+            }catch(Exception e){reply.writeException(new IllegalStateException(e.getMessage()));}
+            return true;
+        }
         if(code==5){
             try{
                 data.enforceInterface(TOKEN);
@@ -104,20 +79,51 @@ public final class GameReadService extends Binder {
         if(code!=1)return false;
         try{
             data.enforceInterface(TOKEN);
-            File file=new File(data.readString()).getCanonicalFile();
+            File file=new File(data.readString());
             GameDirectories.resourceRoot(file);
+            file=file.getCanonicalFile();
             try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY)){
                 reply.writeNoException();fd.writeToParcel(reply,0);
             }
         }catch(Exception e){reply.writeException(e instanceof RuntimeException?(RuntimeException)e:new IllegalStateException(e.getMessage()));}
         return true;
     }
-    private static byte[] hash(File file)throws Exception{
-        java.security.MessageDigest digest=java.security.MessageDigest.getInstance("SHA-256");
-        try(java.io.FileInputStream in=new java.io.FileInputStream(file)){byte[] buffer=new byte[65536];int count;while((count=in.read(buffer))!=-1)digest.update(buffer,0,count);}
-        return digest.digest();
-    }
-    private static void move(File source,File target)throws IOException{
-        java.nio.file.Files.move(source.toPath(),target.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    private synchronized void originals(File root,int code,Parcel data,Parcel reply)throws Exception{
+        OriginalStore store=new OriginalStore(OriginalStore.directory(root));
+        if(code==10){
+            OriginalStore.Report r=store.migrate(data.readString());
+            reply.writeNoException();reply.writeInt(r.count);reply.writeInt(r.duplicates);
+            reply.writeLong(r.bytes);reply.writeInt(r.skipped);reply.writeString(r.token);
+        }else if(code==11){
+            String name=data.readString();
+            if(!BackupArchives.supported(name))throw new IOException("原件记录名称无效");
+            if(!root.isDirectory()&&!root.mkdirs())throw new IOException("无法创建备份目录");
+            File tmp=File.createTempFile(".incoming-",".tmp",root);
+            try{
+                try(java.io.InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.CREATOR.createFromParcel(data));
+                    java.io.OutputStream out=new java.io.FileOutputStream(tmp)){
+                    byte[] buffer=new byte[65536];long size=0;int n;
+                    while((n=in.read(buffer))!=-1){
+                        size+=n;if(size>BackupArchives.MAX)throw new IOException("请分批备份");
+                        out.write(buffer,0,n);
+                    }
+                }
+                boolean created=store.save(OriginalStore.pending(name,tmp));
+                reply.writeNoException();reply.writeInt(created?1:0);
+            }finally{tmp.delete();}
+        }else if(code==12){
+            int start=data.readInt();
+            String[] names=store.names();
+            if(start<0||start>names.length)throw new IOException("目录已变化，请重新打开");
+            int end=Math.min(start+256,names.length);
+            reply.writeNoException();reply.writeInt(names.length);
+            reply.writeStringArray(java.util.Arrays.copyOfRange(names,start,end));
+        }else{
+            String name=data.readString();
+            try(java.io.OutputStream stream=new ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.CREATOR.createFromParcel(data))){
+                store.export(name,stream);
+            }
+            reply.writeNoException();
+        }
     }
 }

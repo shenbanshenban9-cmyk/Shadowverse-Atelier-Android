@@ -1,0 +1,83 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><link rel="stylesheet" href="wallpaper.css"><script defer src="wallpaper.js"></script><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="mobile.css"><link rel="stylesheet" href="mods.css"><style>
+*{box-sizing:border-box}body{margin:0;font:15px sans-serif}header{position:sticky;top:0;z-index:20;font-weight:700}header button{white-space:nowrap;flex-shrink:0;letter-spacing:0;font-weight:700}header small{margin-left:auto;overflow-wrap:anywhere}main{margin:auto;max-width:1550px;padding-inline:4.5vw}
+.ms-head h1{display:none}.ms-head label{flex:1;min-width:0}.ms-head input[type=search]{width:100%;min-width:0}
+.ms-track .ms-check{padding:5px;min-height:0;width:28px;height:28px}.ms-item-actions button{min-height:40px}
+/* Card textures store a portrait in a square atlas. Match the detail view. */
+.ms-track.cards .ms-poster{aspect-ratio:848/1024}
+.ms-track.cards .ms-poster img.mod-square-art{object-fit:fill}
+.ms-hero[data-group=cards]>img.mod-square-art{scale:1 1.207547;transform-origin:50% 21%}
+@media(max-width:690px){
+.in-shelf main{padding-inline:14px}.in-shelf main{padding-top:12px;padding-bottom:115px}
+.ms-head{margin:0 0 12px}.ms-head [data-do=import]{padding:9px;font-size:13px}.ms-head label{padding:0 6px}.ms-head input[type=search]{font-size:12px}
+.ms-nav{margin-bottom:12px;padding:7px 0;gap:4px}.ms-switch{width:100%}.ms-switch button{padding:8px 0}.ms-nav select{margin-left:auto;font-size:12px;padding:7px}
+.ms-nav button[data-do=filter]{font-size:12px;padding:7px}
+.ms-track.cards,.ms-track{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding-top:16px}
+.ms-track:not(.cards){grid-template-columns:1fr}.ms-item-actions button{font-size:12px;gap:3px}.ms-caption{font-size:13px;inset:auto 8px 8px}.ms-caption small{font-size:10px;gap:5px}
+.ms-hero{min-height:175px}.ms-hero-text{padding:15px;width:70%}.ms-hero h2{font-size:21px;margin:8px 0}.ms-hero p,.ms-alias{font-size:12px}.ms-hero:before{background:linear-gradient(90deg,#eff4ff 5%,#eff4ffe6 46%,transparent)}
+.ms-dock{width:100%;max-width:100%;bottom:0;border-radius:0;padding:9px 4px;gap:4px}.ms-dock b{font-size:12px;padding-right:5px}.ms-dock button,.ms-dock [data-do=export]{font-size:12px;padding:9px 6px}.ms-dock svg{display:none}
+}
+.pc-state{align-self:center;color:#137049;font-weight:600;font-size:13px}
+.ms-dock button.pc-send:not([data-do=export]){background:#eaf0ff;color:#204ec9;font-weight:700}
+.ms-dock button.pc-send:disabled{opacity:.5}
+@media(max-width:690px){
+ .ms-dock{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;padding:8px 12px max(8px,env(safe-area-inset-bottom))}
+ .ms-dock[hidden]{display:none}.ms-dock button,.ms-dock [data-do=export]{min-height:36px;padding:6px 2px;font-size:13px}
+ .ms-dock [data-do=delete-selected]{grid-column:1}.ms-dock [data-do=export]{grid-column:2}.ms-dock .pc-send{grid-column:3}
+ .ms-dock b{text-align:center}.in-shelf main{padding-bottom:145px}
+}
+@media(max-width:390px){
+ .ms-nav{gap:3px}.ms-nav button[data-do=filter]{gap:3px;padding-inline:5px}.ms-nav button[data-do=filter] svg{display:none}
+ .ms-nav select{min-width:0;padding-inline:4px}.ms-nav [data-do=facets]{padding-inline:6px}
+ .ms-hero-text{width:83%}.ms-hero h2{font-size:19px}.ms-hero p{font-size:11px}
+ .ms-rows .ms-track .ms-pair+.ms-caption{padding:8px;font-size:13px}
+ .ms-rows .ms-caption .ms-changes{font-size:11px}
+ .ms-rows .ms-item-actions button{min-width:0;padding-inline:2px}
+}
+</style><body><header><button onclick="Atelier.back()">‹ 返回</button><span>影之工坊</span><small>SHADOWVERSE ATELIER</small></header><div style="max-width:1550px;margin:auto;padding-inline:4.5vw"><h1>模组管理器</h1></div><main></main>
+<script>
+document.addEventListener('load',event=>{
+ const img=event.target;
+ if(!(img instanceof HTMLImageElement))return;
+ img.classList.toggle('mod-square-art',img.naturalWidth===img.naturalHeight&&
+  (img.src.includes('/Card/Textures/')||img.src.includes('/incoming/')||img.src.includes('/paused/')));
+},true);
+const main=document.querySelector('main'),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
+let view='',cards=[];
+function hideCardHover(){}function disposeHomePreview(){}
+window.mobileMods={
+ links(host,selection){
+  host.innerHTML='<button>连接电脑</button><button>待导入</button><span class="pc-state" role="status"></span>';
+  const send=document.createElement('button');
+  send.className='pc-send';send.textContent='发到电脑';
+  main.querySelector('.ms-dock').append(send);
+  this.syncSend=()=>{send.disabled=!selection().length};
+  const invoke=method=>Atelier.connectMod(method,JSON.stringify(selection()));
+  window.updateInbox=()=>{
+   host.children[1].textContent='待导入 · '+Atelier.inboxCount();
+   host.lastChild.textContent=Atelier.usbReady()?'已连接电脑 · USB':Atelier.paired()?'已连接电脑 · Wi-Fi':'';
+   this.syncSend();
+  };
+  host.firstChild.onclick=()=>invoke('scan');
+  host.children[1].onclick=()=>invoke('inbox');
+  send.onclick=()=>invoke(Atelier.usbReady()?'usb':Atelier.paired()?'paired':'scanSend');
+  updateInbox();
+ },
+ resume(){return JSON.parse(Atelier.modState()||'null')},
+ edit(key,state){Atelier.modEdit(key,JSON.stringify(state))},
+ readChanges(keys){
+  const result=JSON.parse(Atelier.modItems(JSON.stringify(keys)));
+  if(result.error)throw Error(result.error);
+  return result;
+ },
+ star(keys){Atelier.modStars(JSON.stringify(keys))},
+ transfer(action,keys){if(action==='import')Atelier.action('import');else if(keys.length)Atelier.modExport(JSON.stringify(keys))}
+};
+let snapshot;
+async function stageJSON(name){
+ if(name==='cards')return snapshot.items;
+ snapshot=JSON.parse(Atelier.modList());
+ if(snapshot.error)throw Error(snapshot.error);
+ return snapshot;
+}
+</script><script src="mods.js"></script><script>if(Atelier.isInbox()){document.querySelector('body>div').hidden=true;modShelf.pendingMods()}else modShelf.open()</script></body></html>

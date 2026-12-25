@@ -9,9 +9,7 @@ import sys
 import warnings
 from pathlib import Path
 root=Path(__file__).resolve().parents[2]
-import os
-if os.environ.get('ATELIER_PC_SOURCE'):
-    sys.path.insert(0, str(Path(os.environ['ATELIER_PC_SOURCE'])/'desktop_app'))
+sys.path[:0]=[str(root/'desktop_app'),str(root/'desktop_app/lib')]
 import UnityPy
 import numpy as np
 import wbtool
@@ -20,7 +18,7 @@ UnityPy.config.FALLBACK_UNITY_VERSION='2022.3.62f1'
 warnings.filterwarnings('ignore')
 cache=root/'android_app/build'
 db=sqlite3.connect(cache/'device-meta.sqlite')
-key=(root/'shared/candidate.bin').read_bytes()
+key=(root/'desktop_app/candidate.bin').read_bytes()
 def bundle(name):
     h,seed=db.execute('select h,e from a where n=?',(name,)).fetchone()
     raw=(cache/h).read_bytes()

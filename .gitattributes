@@ -13,3 +13,5 @@
 *.webp binary
 # Android source fingerprint includes byte-exact line endings
 android_app/** -text
+shared/** -text
+leader-core/** -text

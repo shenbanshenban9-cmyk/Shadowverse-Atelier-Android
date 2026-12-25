@@ -1,0 +1,64 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><link rel="stylesheet" href="wallpaper.css"><script defer src="wallpaper.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="hero/spine-player.min.css"><script src="hero/spine-player.min.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#152342;background:#fff;font:15px/1.55 system-ui,sans-serif}button,input,select,summary{font:inherit;color:inherit}
+button,select,input{border:1px solid #ccd6ea;background:white;border-radius:12px;min-height:42px;padding:8px 13px;min-width:0}
+button:disabled{opacity:.5}button:active{filter:brightness(.92)}.apply,button[aria-pressed=true]{background:#284bf5;color:#fff;border-color:transparent}
+header{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:14px;padding:10px 4vw;background:#fffffff5;font-weight:700}
+header button{border-radius:24px;background:#eaf0ff;color:#244bf0;border:none}header small{margin-left:auto;color:#516681}
+main{width:min(94%,1250px);margin:0 auto;padding:8px 0 50px}h1,main .ld-heading{font-size:clamp(24px,4vw,40px);margin:10px 0 18px;line-height:1.25;overflow-wrap:anywhere}h3{margin:0 0 8px}
+.bar{display:grid;grid-template-columns:minmax(106px,20%) minmax(0,1fr) auto;align-items:center;gap:8px;margin-bottom:16px}.bar span{font-size:13px;color:#5a6d85}
+main .ld-grid{grid-template-columns:repeat(auto-fill,minmax(clamp(120px,19vw,168px),1fr));gap:10px}
+main .ld-card{padding:10px;min-width:0}main .ld-card strong{font-size:14px;overflow-wrap:anywhere}main .ld-card small{color:#536581}
+main .ld-foot{gap:8px;flex-wrap:wrap}main .ld-panel{overflow:visible}main .ld-pop{z-index:12}
+main .ld-layout{gap:14px}
+main .ld-results{max-height:min(44dvh,380px);overflow:auto}main .ld-note{font-size:13px;margin:9px 0}
+dialog{width:min(90vw,420px);background:white;color:#152342;border:0;border-radius:18px;padding:22px}dialog::backdrop{background:#0f235360}
+dialog p{margin:0 0 18px;white-space:pre-wrap;overflow-wrap:anywhere}dialog form{display:flex;justify-content:flex-end;gap:12px}
+@media(max-width:810px){main .ld-picker[open] .ld-pop{position:static;width:100%;max-height:none;box-shadow:none;padding:8px 0;border:0}main .ld-layout{grid-template-columns:1fr}main .ld-query select{padding:0 4px}main .ld-stage{min-height:0}main .ld-toolbar button{white-space:normal;line-height:1.25}main .ld-actions .ld-group{gap:4px}}
+@media(max-width:430px){main .ld-grid{grid-template-columns:repeat(2,minmax(0,1fr))}main .ld-layout .ld-toolbar button{font-size:11px}main .ld-panel{padding:9px}main .bar input, main .bar select{padding-inline:6px;font-size:13px}}
+</style></head><body>
+<header><button onclick="Atelier.back()">‹ 返回</button><span>影之工坊</span><small>主战者</small></header>
+<main></main><dialog><p></p><form method="dialog"><button value="no">取消</button><button value="yes" class="apply">确定</button></form></dialog>
+<script>
+// The Android stage is a transparent WebGL canvas over the page. Additive
+// particles add light, not coverage. Adding their alpha darkens whole quads.
+const additive=window.spine?.PolygonBatcher?.blendModesGL?.[spine.BlendMode.Additive];
+if(additive && window.WebGLRenderingContext && additive.dstRgb===WebGLRenderingContext.ONE){
+ additive.srcAlpha=WebGLRenderingContext.ZERO
+}
+const main=document.querySelector('main'),groups=[[],[],['中立','精灵','皇家护卫','巫师','龙族','梦魔','主教','超越者']];
+const target=Atelier.leaderStart(),cards=target<0?[]:[true],crossImportBusy=false;
+let view='',resolveChange=null;
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
+const home=()=>Atelier.leaderExit(),modShelf={open:home},crossButton=()=>'',disposeHomePreview=()=>{};
+function dialogMessage(text,confirm){
+ const dialog=document.querySelector('dialog');dialog.querySelector('p').textContent=text;
+ const no=dialog.querySelector('[value=no]'),yes=dialog.querySelector('[value=yes]');
+ no.hidden=!confirm;
+ return new Promise(resolve=>{
+  const finish=(e,ok)=>{e.preventDefault();no.onclick=yes.onclick=dialog.oncancel=null;dialog.close(ok?'yes':'no');resolve(ok)};
+  no.onclick=dialog.oncancel=e=>finish(e,false);yes.onclick=e=>finish(e,true);
+  dialog.showModal()
+ })
+}
+const nativeConfirm=text=>dialogMessage(text,true);
+window.alert=text=>dialogMessage(text,false);
+async function stageJSON(path){
+ const r=await fetch(path,{cache:'no-store'});if(!r.ok)throw Error(await r.text());return r.json()
+}
+function mobileLeaderWrite(request,restore){
+ return new Promise((resolve,reject)=>{resolveChange=resolve;
+  try{Atelier.leaderApply(JSON.stringify(request),restore)}catch(e){resolveChange=null;reject(e)}
+ })
+}
+function leaderResult(ok,text){const done=resolveChange;resolveChange=null;done?.({ok,text:async()=>text})}
+function handlePageBack(){
+ const dialog=document.querySelector('dialog');if(dialog.open){dialog.querySelector('[value=no]').click();return true}
+ const pick=main.querySelector('details[open]');if(pick){pick.open=false;return true}
+ leaders.back();return true
+}
+</script><script src="leaders.js"></script><script>
+if(target>0)leaders.manage(target).catch(e=>{main.textContent=e.message});else leaders.catalog();
+</script></body></html>

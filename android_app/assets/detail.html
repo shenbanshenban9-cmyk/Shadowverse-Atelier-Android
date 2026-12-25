@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><link rel="stylesheet" href="wallpaper.css"><script defer src="wallpaper.js"></script><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 *{box-sizing:border-box}body{margin:0;background:#fff;color:#101319;font:16px system-ui,sans-serif}button,input{font:inherit;color:inherit;background:#fff;border:1px solid #c4ccda;border-radius:7px;padding:10px 16px}button{cursor:pointer;min-height:44px}button:active{transform:translateY(1px);background:#f3f5ff}header{display:flex;align-items:center;gap:22px;margin:0 4.5vw;padding:20px 0;border-bottom:1px solid #d4d9e4;color:#d1ad6d;font-weight:700;letter-spacing:.16em}header button{color:#101319;border-radius:40px;letter-spacing:0;font-weight:700}header small{margin-left:auto;color:#2948ff;font-size:11px;letter-spacing:.2em}main{margin:0 4.5vw}h1{font-size:clamp(48px,6.5vw,94px);letter-spacing:-.065em;line-height:1.1;margin:64px 0 46px;font-weight:900}h2{font-size:24px;margin:0}.layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:32px}.filters{align-self:start;border-right:1px solid #d4d9e4;padding-right:24px;height:calc(100vh - 295px);overflow:auto;position:relative;top:0}.filter-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:24px}.filter-head button{font-size:13px;padding:7px 12px;min-height:36px}label{display:flex;gap:9px;align-items:center;min-height:38px;font-size:15px}input[type=checkbox]{width:17px;height:17px;accent-color:#2948ff;margin:0;flex-shrink:0}fieldset{border:0;padding:0;margin:28px 0}legend{width:100%;display:flex;align-items:center;gap:14px;font-weight:700;color:#626a7d;margin-bottom:18px}legend:after{content:"";height:1px;background:#d4d9e4;flex:1}.costs{display:grid;grid-template-columns:repeat(4,1fr);gap:0 8px}.costs label{gap:5px}.searchbar{display:flex;align-items:center;gap:16px;padding:15px 0;border-top:1px solid #c7cedd;border-bottom:1px solid #c7cedd;margin-bottom:24px;flex-wrap:wrap}.searchbar input{width:min(420px,65%);min-width:180px}.searchbar span{color:#2948ff;font-size:14px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:16px}.card{position:relative;min-height:112px;text-align:left;overflow:hidden;border-radius:6px;padding:48px 14px 14px;display:flex;align-items:center;width:100%;background:#fff}.card img{position:absolute;right:0;top:0;width:70%;height:42px;object-fit:cover;object-position:center;mask-image:linear-gradient(90deg,transparent,#000 35%);-webkit-mask-image:linear-gradient(90deg,transparent,#000 35%)}.card strong{font-size:17px;line-height:1.4;position:relative}.pagination{margin:25px 0;padding:20px 0;border-top:1px solid #c7cedd;border-bottom:1px solid #c7cedd;display:flex;gap:12px}.pagination button{border-radius:32px}button:disabled{opacity:.4}#empty{padding:30px 0;color:#666f80}#openFilters,#closeFilters{display:none}.shade{display:none}#state{color:#626a7d;line-height:1.8;padding:16px 0}.variant{font-weight:700}
 @media(min-width:1500px){.layout{grid-template-columns:270px 1fr;gap:38px}.grid{grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media(max-width:720px),(orientation:portrait){header{padding:15px 0;gap:12px}header small{font-size:8px;max-width:110px;line-height:1.6}h1{margin:40px 0 30px;font-size:56px}.layout{display:block}.filters{display:none;position:fixed;top:0;bottom:0;left:0;width:80vw;max-width:330px;background:#fff;z-index:4;height:100vh;padding:24px;box-shadow:15px 0 60px #10131920}.filters.open{display:block}#openFilters,#closeFilters{display:block}.shade.open{display:block;position:fixed;inset:0;background:#10131955;z-index:3}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{min-height:118px}.searchbar input{flex:1;width:150px;min-width:100px}.searchbar{gap:10px}.card strong{font-size:16px}main{margin:0 5vw}.pagination{margin-bottom:30px}}
@@ -7,20 +7,174 @@
 main{padding-bottom:100px}.write-action{position:fixed;right:5vw;bottom:24px;background:#2948ff;color:white;border-color:#2948ff;z-index:3;box-shadow:0 6px 20px #2948ff30}
 /* Keep enlarged text inside narrow Android WebView viewports. */
 header small{min-width:0;overflow-wrap:anywhere}header button{flex-shrink:0;white-space:nowrap}header span{min-width:0}p{overflow-wrap:anywhere}
-</style><link rel="stylesheet" href="mobile.css"><body class="detail"><header><button onclick="Atelier.back()">‹ 返回</button><span>影之工坊</span><small>SHADOWVERSE ATELIER</small></header>
+</style><link rel="stylesheet" href="mobile.css"><style>.portrait{position:relative;display:block;aspect-ratio:530/687;container-type:inline-size;isolation:isolate;filter:drop-shadow(0 5px 5px #11244330)}
+.portrait img{position:absolute;display:block;object-fit:fill}
+.portrait .painting{left:12.3%;top:18.75%;width:76.3%;height:71%;border-radius:2%}
+.portrait .rim{left:-.65%;top:-.75%;width:101.7%;height:102.2%;max-width:none}
+.portrait .engraving,.portrait .pip{position:absolute;display:grid;place-items:center;white-space:nowrap;color:white;text-shadow:0 1px 3px #080818,1px 0 1px #000;font-weight:750}
+.portrait .engraving{left:23%;width:65%;top:10.6%;height:8%;font-family:STKaiti,KaiTi,serif}
+.portrait .pip{font:900 13.5cqw/1 Georgia,serif;width:20%;height:14%;-webkit-text-stroke:.28cqw #311b21}
+.portrait .cost{left:1.8%;top:7%}.portrait .atk{left:3%;top:82.5%}.portrait .hp{left:77.5%;top:82.5%}
+.no-frame .rim,.no-frame .pip,.no-frame .engraving{display:none}
+.portrait.no-frame{aspect-ratio:848/1024}.no-frame .painting{inset:2%;width:96%;height:96%}
+#slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,188px),1fr));gap:14px;align-items:start}
+#slots .face-unit{min-width:0;padding:10px;border:1px solid #dae2f2;border-radius:18px;background:linear-gradient(150deg,#f9fbff,#e9eef7);max-width:360px;width:100%;box-sizing:border-box}
+.face-stack{position:relative;padding-bottom:46px}.face-open,.mini-banner{display:block;width:100%;padding:0;margin:0;border:0;background:none;box-shadow:none;overflow:visible;user-select:none;-webkit-user-select:none}
+.face-open img,.mini-banner img{pointer-events:none}
+.face-stack .mini-banner{position:absolute;bottom:0;right:0;width:80%;background:white;overflow:hidden;border:2px solid white;border-radius:10px;box-shadow:0 4px 9px #14264624;min-height:38px}
+.mini-banner img{width:100%;display:block;aspect-ratio:5;object-fit:fill}.mini-banner span{position:absolute;inset:0;display:flex;align-items:center;padding-left:8px;background:linear-gradient(90deg,#fff 20%,transparent 72%);color:#162b4c;font-size:12px}
+.face-meta{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:10px;font-size:14px}.face-meta span{color:#526786;font-size:12px;white-space:nowrap}
+.gameRules{-webkit-user-select:none;user-select:none;width:min(90vw,490px);padding:22px;line-height:1.65;color:#142847;background:#fbfcff;max-height:78vh;overflow:auto;border-radius:20px}
+.gameRules .done{float:right}.gameRules h3{margin:10px 0}.gameRules .keyword{color:#a85c06;font-weight:bold}.gameRules .ev{color:#1c59a2}.gameRules .sev{color:#7645a5}.gameRules .tokens{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.tokenPreview .portrait{width:155px;margin:auto}.gameRules .nobr{white-space:nowrap}
+@media(max-width:600px){#slots{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}#slots .face-unit{padding:7px}.face-meta{font-size:12px;flex-wrap:wrap}.face-stack .mini-banner{width:90%}}
+</style><body class="detail"><header><button onclick="Atelier.back()">‹ 返回</button><span>影之工坊</span><small>SHADOWVERSE ATELIER</small></header>
 <main><p class="blue" id="id"></p><h1 id="name"></h1><div class="toolbar"><button onclick="Atelier.action('rename')">自定义卡名</button><button id="alternate" onclick="Atelier.action('alternate')">替换异画</button><button onclick="Atelier.action('exportCard')">导出配置</button><button id="foilButton" onclick="openFoil()">闪卡预览</button></div><div class="detail-grid" id="slots"></div><div id="voices"></div><button class="restore" onclick="Atelier.action('restoreCard')">还原此卡的原始数据</button></main><footer><button class="write-action" onclick="Atelier.action('write')">备份并写入</button></footer>
-<dialog id="faceEditor"><h2 id="editorTitle"></h2><div class="face-composition"><figure><figcaption>原卡图</figcaption><img id="originalArt" class="full-art"></figure><figure><figcaption>当前卡图</figcaption><img id="currentArt" class="full-art"></figure><figure><figcaption>新卡图</figcaption><button class="add-art" id="chooseArt">＋</button></figure><section class="field-panel"><h3>战场取景</h3><div class="field-states"></div><p>拖动图像调整位置，使用滑块调整取景范围。</p><button id="saveFields">保存取景</button><div class="inline-status" id="fieldStatus"></div></section></div><div class="dialog-actions"><button onclick="document.querySelector('#faceEditor').close()">关闭</button></div></dialog>
-<dialog id="foilDialog"><h2>闪卡预览</h2><div class="toolbar"><select id="foilArt"></select><button onclick="drawFoil('current')">当前效果</button><button onclick="drawFoil('original')">原始效果</button><button onclick="drawFoil('common')">花影鎏金</button><button onclick="drawFoil('common:frost')">冰晶星河</button><button onclick="drawFoil('common:silk')">紫羽流光</button></div><canvas id="foilCanvas" style="display:block;width:auto;height:min(52vh,500px);max-width:100%;margin:auto"></canvas><p id="foilStatus"></p><div class="dialog-actions"><button onclick="foilDialog.close()">关闭</button><button id="applyFoil" style="background:#2948ff;color:white" onclick="Atelier.foilStage(foilArt.value,foilMode)">应用此效果</button></div></dialog><script src="voice.js"></script><script src="foil-webgl.js"></script><script src="foil-native.js"></script><script>
+<dialog id="faceEditor"><h2 id="editorTitle"></h2><div class="face-composition"><figure><figcaption>原卡图</figcaption><img id="originalArt" class="full-art"></figure><figure><figcaption>当前卡图</figcaption><img id="currentArt" class="full-art"></figure><figure><figcaption>新卡图</figcaption><button class="add-art" id="chooseArt">＋</button></figure><section class="field-panel"><h3>战场取景</h3><div class="field-states"></div><button id="saveFields">保存取景</button><div class="inline-status" id="fieldStatus"></div></section></div><div class="dialog-actions"><button onclick="document.querySelector('#faceEditor').close()">关闭</button></div></dialog>
+<dialog id="foilDialog"><h2>闪卡预览</h2><div class="toolbar"><select id="foilArt"></select><button onclick="drawFoil('current')">当前效果</button><button onclick="drawFoil('original')">原始效果</button><button onclick="customizeFoil()">自定义闪卡特效</button></div><div class="fs-foil-box"><canvas id="foilCanvas"></canvas></div><p id="foilStatus"></p><div class="dialog-actions"><button onclick="foilDialog.close()">关闭</button><button id="applyFoil" style="background:#2948ff;color:white" onclick="Atelier.foilStage(foilArt.value,foilMode)">应用此效果</button></div></dialog><script src="voice.js"></script><script src="foil-webgl.js"></script><script src="foil-native.js"></script><link rel="stylesheet" href="foil-studio.css"><script src="foil-studio.js"></script><script>
 const d=JSON.parse(Atelier.details()),modal=document.querySelector('#faceEditor');
-document.querySelector('#name').textContent=d.name;document.querySelector('#id').textContent='卡牌 / '+d.id;document.querySelector('#alternate').hidden=!d.alternate;
-let stopFoil=()=>{},foilMode='current',foilToken=0;
+document.querySelector('#name').textContent=d.name;if(d.original&&d.original!==d.name){const sub=document.createElement('div');sub.style.cssText='font-size:14px;color:#65718a;margin:0 0 16px';sub.textContent='原名 · '+d.original;document.querySelector('#name').after(sub)}document.querySelector('#id').textContent='卡牌 / '+d.id;document.querySelector('#alternate').hidden=!d.alternate;
+function androidFoilCard(slot){return makePortrait(d.card,picture(slot.path),d.styles?.[slot.art]||{});}
+let unmountFoil=()=>{},stopFoil=()=>{},foilMode='current',foilToken=0;
 function loadPicture(url){return new Promise((resolve,reject)=>{const image=new Image();image.crossOrigin='anonymous';image.onload=()=>resolve(image);image.onerror=()=>reject(Error('贴图读取失败'));image.src=url})}
+function customizeFoil(){
+ const art=foilArt.value,slot=d.slots.find(s=>String(s.art)===art&&s.kind===0&&!s.layer);
+ if(!slot)return;
+ foilToken++;stopFoil();stopFoil=()=>{};
+ FoilStudio.open({
+  label:slot.label,face:picture(slot.path),card:()=>androidFoilCard(slot),
+  presets:request=>JSON.parse(Atelier.foilPresets(JSON.stringify(request))),
+  library:()=>JSON.parse(Atelier.foilLibrary(art)),
+  texture:tex=>{
+   const data=Atelier.foilTexture(tex);
+   if(!data.startsWith('data:image/'))throw Error(data||'素材未下载');
+   return data;
+  },
+  async native(mode,face){
+   const material=JSON.parse(Atelier.foilNative(art,mode));
+   if(material.error)throw Error(material.error);
+   const node=document.createElement('canvas');node.width=424;node.height=512;
+   return {node,dispose:await foilNativeGL(node,face,material)};
+  },
+  apply(mode){foilDialog.close();Atelier.foilStage(art,mode);},
+  cancel(){if(foilDialog.open)drawFoil(foilMode);}
+ });
+}
 function openFoil(){const selector=document.querySelector('#foilArt');selector.replaceChildren();for(const slot of d.slots)if(slot.foil)selector.add(new Option(slot.label,slot.art));selector.onchange=()=>drawFoil('current');foilDialog.showModal();drawFoil('current')}
-foilDialog.addEventListener('close',()=>{foilToken++;stopFoil()});
-async function drawFoil(mode){const token=++foilToken;stopFoil();foilMode=mode;const status=document.querySelector('#foilStatus');status.textContent='正在读取安卓原生材质…';document.querySelector('#applyFoil').disabled=true;try{await new Promise(r=>setTimeout(r,30));const art=foilArt.value,slot=d.slots.find(s=>s.art===art&&s.kind===0&&!s.layer),material=JSON.parse(Atelier.foilNative(art,mode));if(material.error)throw Error(material.error);const [face,mask]=await Promise.all([loadPicture(picture(slot.path)),null]);if(token!==foilToken||!foilDialog.open)return;const old=document.querySelector('#foilCanvas'),canvas=old.cloneNode();canvas.width=424;canvas.height=512;old.replaceWith(canvas);stopFoil=await foilNativeGL(canvas,face,material);if(token!==foilToken){stopFoil();return}document.querySelector('#applyFoil').disabled=mode==='current';status.textContent='游戏原生材质预览。'+(mode==='current'?'':'点击“应用此效果”加入草稿，再备份并写入。')}catch(e){status.textContent='读取失败：'+e.message}}
+foilDialog.addEventListener('close',()=>{foilToken++;stopFoil();unmountFoil()});
+async function drawFoil(mode){
+ const token=++foilToken,art=foilArt.value;
+ const active=()=>token===foilToken&&foilDialog.open;
+ stopFoil();stopFoil=()=>{};foilMode=mode;
+ const status=document.querySelector('#foilStatus'),apply=document.querySelector('#applyFoil');
+ status.textContent='正在读取安卓原生材质…';apply.disabled=true;
+ try{
+  await new Promise(r=>setTimeout(r,30));if(!active())return;
+  const slot=d.slots.find(s=>String(s.art)===art&&s.kind===0&&!s.layer);
+  if(!slot)throw Error('找不到对应卡面');
+  const face=await loadPicture(picture(slot.path));if(!active())return;
+  const old=document.querySelector('#foilCanvas');
+  let canvas=old.cloneNode(),dispose,native=true;
+  canvas.width=424;canvas.height=512;
+  try{
+   const material=JSON.parse(Atelier.foilNative(art,mode));
+   if(material.error)throw Error(material.error);
+   dispose=await foilNativeGL(canvas,face,material);
+  }catch(error){
+   if(!active())return;
+   console.warn('原生闪卡预览不可用',error);
+   native=false;canvas=canvas.cloneNode();
+   let recipe=mode;
+   if(mode==='current'){
+    try{recipe=JSON.parse(Atelier.foilLibrary(art)).mode||mode;}catch(e){console.warn(e);}
+   }
+   if(recipe.startsWith('custom:')){
+    const preview=await FoilStudio.play(canvas,face,recipe,id=>Atelier.foilTexture(id));
+    canvas=preview.node;dispose=preview.dispose;
+   }else{
+    const model=JSON.parse(Atelier.foilPreview(art,mode));
+    if(model.error)throw Error(model.error);
+    dispose=await foilWebGL(canvas,face,model,model.mask?await loadPicture(model.mask):null);
+   }
+  }
+  if(!active()){dispose();return;}
+  stopFoil=dispose;unmountFoil();old.replaceWith(canvas);
+  unmountFoil=FoilStudio.mount(foilDialog.querySelector('.fs-foil-box'),androidFoilCard(slot),canvas);
+  apply.disabled=mode==='current';
+  status.textContent=native?'原生预览':'兼容预览';
+ }catch(e){if(active()){stopFoil();status.textContent='读取失败：'+e.message;}}
+}
 document.querySelector('#foilButton').hidden=!d.slots.some(s=>s.foil);
 const picture=(path,original=false)=>'https://atelier.invalid/'+(original?'original/':'thumb/')+encodeURIComponent(path);
-for(const s of d.slots){let b=document.createElement('button');b.className='slot '+(s.kind===0?'face':s.kind===1?'header':'icon');let img=document.createElement('img');img.loading='lazy';img.alt=s.label;img.onerror=()=>{img.alt='预览不可用，点击编辑';img.className='missing'};img.src=picture(s.path);let title=document.createElement('strong');title.textContent=s.label;b.append(img,title);b.onclick=()=>s.kind===0?openFace(s):Atelier.image(s.path);document.querySelector('#slots').append(b)}
+function formatEffect(text){
+ const tags={'color=Keyword':'keyword',ev:'ev',sev:'sev',nobr:'nobr'};
+ return text.replace(/\r\n?/g,'\n').replace(/\n?<hr>\n?/g,'<hr>')
+  .split(/(<(?:hr|color=Keyword|ev|sev|nobr|ridx=\d+|\/(?:color|ev|sev|nobr|ridx))>)/g)
+  .map((part,i)=>{
+   if(!(i%2))return cardEsc(part).replace(/\n/g,'<br>');
+   if(part==='<hr>')return part;
+   if(part.startsWith('</'))return '</span>';
+   return '<span class="'+(tags[part.slice(1,-1)]||'option')+'">';
+  }).join('');
+}
+const cardEsc=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+function makePortrait(c,src,style={}){
+ const art=document.createElement('span');art.className='portrait';
+ const kind=({1:'follower',2:'amulet',3:'amulet',4:'spell'})[c.type];
+ const rarity=['','bronze','silver','gold','legend'][c.rarity];
+ const title=style.name||c.name;
+ art.innerHTML='<img class="painting" alt=""><img class="rim" alt=""><span class="engraving">'+cardEsc(title)+'</span><span class="pip cost">'+c.cost+'</span>'+(c.type===1?'<span class="pip atk">'+c.attack+'</span><span class="pip hp">'+c.health+'</span>':'');
+ const painting=art.firstChild,rim=art.children[1];
+ painting.src=src;painting.onerror=()=>{painting.alt='卡面不可用'};
+ const label=art.querySelector('.engraving');
+ new ResizeObserver(([entry],obs)=>{if(!art.isConnected)return obs.disconnect();const w=entry.contentRect.width;label.style.fontSize=Math.min(6.8,63/Math.max(1,[...title].length))*w/100+'px';art.querySelectorAll('.pip').forEach(x=>x.style.fontSize=w*.135+'px')}).observe(art);
+ const options=style.black?['style_101',rarity]:[rarity];
+ const next=()=>{
+  const material=options.shift();
+  if(!material||!kind){art.classList.add('no-frame');return}
+  rim.src=picture('UI/Card2D/frame2d_'+kind+'_'+material);
+ };
+ rim.onerror=next;next();return art;
+}
+const ruleDialog=document.createElement('dialog');ruleDialog.className='gameRules';document.body.append(ruleDialog);
+function showRules(slot,style){
+ ruleDialog.innerHTML='<button class="done">关闭</button><section></section><div class="tokens"></div><div class="tokenPreview"></div>';
+ ruleDialog.firstChild.onclick=()=>ruleDialog.close();
+ const section=ruleDialog.querySelector('section'),tokens=ruleDialog.querySelector('.tokens'),preview=ruleDialog.lastChild;
+ function rule(host,c,title,evo){
+  const h=document.createElement('h3');h.textContent=title;host.append(h);
+  const body=document.createElement('div');body.innerHTML=formatEffect(evo&&c.evo||c.rule||'无效果说明');host.append(body);
+ }
+ rule(section,d.card,style.name||d.name,slot.state);
+ for(const c of d.related||[]){
+  if(c.type>=5){rule(section,c,c.name);continue}
+  const button=document.createElement('button');button.textContent=c.name;
+  button.onclick=()=>{
+   preview.replaceChildren(makePortrait(c,picture('Assets/_Wizard2Resources/Card/Textures/'+c.art)));
+   rule(preview,c,c.name);
+   const edit=document.createElement('button');edit.textContent='编辑此卡牌';edit.onclick=()=>Atelier.editRelated(c.id);preview.append(edit);
+   preview.scrollIntoView({block:'nearest'});
+  };tokens.append(button);
+ }
+ if(!ruleDialog.open)ruleDialog.showModal();
+}
+const gallery=document.querySelector('#slots'),paired=new Set();
+for(const s of d.slots.filter(x=>x.kind===0&&!x.layer)){
+ const banner=d.slots.find(x=>x.kind===1&&x.art===s.art),style=d.styles?.[s.art]||{};
+ const unit=document.createElement('article'),stack=document.createElement('div'),open=document.createElement('button');
+ unit.className='face-unit';stack.className='face-stack';open.className='face-open';open.setAttribute('aria-label',s.label);
+ open.append(makePortrait(d.card,picture(s.path),style));stack.append(open);
+ let timer,held=false;
+ open.onpointerdown=e=>{held=false;timer=setTimeout(()=>{held=true;showRules(s,style)},300)};
+ open.onpointerup=open.onpointerleave=open.onpointercancel=()=>clearTimeout(timer);
+ open.oncontextmenu=e=>e.preventDefault();open.onclick=()=>{if(!held)openFace(s)};
+ if(banner){
+  paired.add(banner);const b=document.createElement('button');b.className='mini-banner';b.innerHTML='<img alt=""><span>横幅</span>';b.firstChild.src=picture(banner.path);b.onclick=()=>Atelier.image(banner.path);stack.append(b);
+ }
+ const meta=document.createElement('div');meta.className='face-meta';meta.innerHTML='<strong>'+cardEsc(s.label.replace(' · 卡面',''))+'</strong><span>'+(style.black?'黑金':['','铜卡','银卡','金卡','虹卡'][d.rarity])+'</span>';
+ unit.append(stack,meta);gallery.append(unit);paired.add(s);
+}
+for(const s of d.slots){if(paired.has(s))continue;let b=document.createElement('button');b.className='slot '+(s.kind===0?'face':s.kind===1?'header':'icon');let img=document.createElement('img');img.loading='lazy';img.alt=s.label;img.onerror=()=>{img.alt='预览不可用';img.className='missing'};img.src=picture(s.path);let title=document.createElement('strong');title.textContent=s.label;b.append(img,title);b.onclick=()=>s.kind===0?openFace(s):Atelier.image(s.path);document.querySelector('#slots').append(b)}
 function loadImage(src){return new Promise((resolve,reject)=>{const img=new Image();img.crossOrigin='anonymous';img.onload=()=>resolve(img);img.onerror=()=>reject(Error('无法读取预览图'));img.src=src})}
 function maskFrom(frame){
  const cv=document.createElement('canvas');cv.width=cv.height=256;const ctx=cv.getContext('2d',{willReadFrequently:true});ctx.drawImage(frame,0,0,256,256);
@@ -53,7 +207,7 @@ async function openFace(slot){
   function draw(){const sx=(uv[offset+2]+uv[offset]*left)*art.width,sy=(1-uv[offset+3]-uv[offset+1]*(bottom+vh))*art.height;
    ctx.clearRect(0,0,256,256);ctx.drawImage(art,sx,sy,uv[offset]*uw*art.width,uv[offset+1]*vh*art.height,x,y,width,height);
    ctx.globalCompositeOperation='destination-in';ctx.drawImage(mask,0,0);ctx.globalCompositeOperation='source-over';ctx.drawImage(frame,0,0,256,256);slider.value=uv[offset]}
-  function changed(){status.textContent='取景已调整，点击保存取景。';draw()}
+  function changed(){status.textContent='取景已调整';draw()}
   reset.onclick=()=>{for(let i=0;i<4;i++)uv[offset+i]=original[offset+i];changed()};
   slider.oninput=()=>{const scale=+slider.value/uv[offset];uv[offset]=+slider.value;uv[offset+1]*=scale;changed()};
   canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);let px=e.clientX,py=e.clientY;

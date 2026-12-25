@@ -3,14 +3,20 @@ package com.atelier.android;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 final class MasterTable {
+    private static final Pattern RULE_LABEL=Pattern.compile("SD_([0-9]+)_(.+)");
+    private static final Pattern UNNAMED_PACK=Pattern.compile("卡包 [0-9]+");
     final byte[] bytes;
     final int start;
     final Map<String,List<Number>> directory;
     final List<List<Object>> labels;
     final Map<String,List<Object>> byLabel = new LinkedHashMap<>();
     final Map<String,String> originalLabels=new HashMap<>();
+    private final Map<Long,Long> modOwners=new HashMap<>();
+    long modOwner(long id){return modOwners.getOrDefault(id,id);}
     final Map<Long,String> cardKeys = new LinkedHashMap<>();
     final Map<Long,Set<Long>> links = new HashMap<>();
     final Map<Long,Integer> costs=new HashMap<>(),jobs=new HashMap<>(),rarities=new HashMap<>();
@@ -29,8 +35,21 @@ final class MasterTable {
     final Map<Long,String> descriptions = new HashMap<>();
     final Map<Long,List<String>> skills = new HashMap<>();
     final Map<Long,String> homeNames=new LinkedHashMap<>();
+    // Search aliases are not additional write targets for mod export.
+    final Map<Long,Set<Long>> catalogAliases=new HashMap<>();
+    private List<Object> faceKey(long id){
+        return Arrays.asList(types.get(id),artwork.get(id),artwork.get(evolved.get(id)));
+    }
+    boolean collectionPack(long id){
+        String label=packs.getOrDefault(id,"");
+        return packIds.getOrDefault(id,99999L)<80000&&!label.isEmpty()&&!label.startsWith("卡组编号 ")
+            &&!UNNAMED_PACK.matcher(label).matches()&&!label.equals("附属卡牌")&&!label.equals("复数卡牌");
+    }
     final Map<Long,List<Long>> catalogGroups=new LinkedHashMap<>();
     final Map<Long,Long> packIds=new HashMap<>();
+    final Map<Long,Integer> attack=new HashMap<>(),health=new HashMap<>();
+    final Set<String> blackArt=new HashSet<>();
+    final Map<String,String> variantNames=new HashMap<>();
     final Map<Long,List<String>> styleArt=new HashMap<>();
     final Map<String,Long> resourceForArt=new HashMap<>();
     final Map<String,String> premiumArt=new HashMap<>();
@@ -82,9 +101,13 @@ final class MasterTable {
             resourceEvents.put(id(row.get(0)),events);
             if(selectedArtResource){artEvents.put(artKey,events);artVoices.remove(artKey);if(resourceVoice.containsKey(resourceId))artVoices.put(artKey,resourceVoice.get(resourceId));}
         }
+        Map<Long,Long> printBases=new LinkedHashMap<>();
         for(Object value:table("CardMaster")){
             List<?> row=(List<?>)value;
             long card=id(row.get(0));
+            long base=id(row.get(1));
+            if(card!=base && id(row.get(3))<80000 && id(row.get(5))==0 && id(row.get(6))==card)
+                printBases.put(card,base);
             long resource=id(row.get(2));
             artwork.put(card,resourceArt.get(resource));voices.put(card,resourceVoice.get(resource));voiceEvents.put(card,resourceEvents.getOrDefault(resource,Collections.emptyMap()));
             evolved.put(card,id(row.get(7)));
@@ -101,30 +124,126 @@ final class MasterTable {
                 descriptions.put(card,(String)text.get(2));
             }
         }
+        Map<Long,Set<Long>> catalogLinks=new HashMap<>();
         Map<Long,String> stats=new HashMap<>();
+        Map<Long,List<?>> bases=new LinkedHashMap<>();
         for(Object value:table("BaseCardMaster")){
             List<?> row=(List<?>)value;
+            bases.put(id(row.get(0)),row);
+        }
+        // Reprints share stats, but keep the group head's own name, pack, art and mod ID.
+        for(Map.Entry<Long,Long> print:printBases.entrySet()){
+            List<?> base=bases.get(print.getValue());
+            if(base!=null)bases.putIfAbsent(print.getKey(),base);
+        }
+        for(Map.Entry<Long,List<?>> entry:bases.entrySet()){
+            long card=entry.getKey();
+            List<?> row=entry.getValue();
             Set<Long> related=new HashSet<>();
             for(int i=9;i<Math.min(row.size(),12);i++)
-                for(Object reference:(List<?>)row.get(i)) related.add(id(reference));
-            links.put(id(row.get(0)),related);
-            types.put(id(row.get(0)),((Number)row.get(1)).intValue());
-            jobs.put(id(row.get(0)),((Number)row.get(2)).intValue());costs.put(id(row.get(0)),((Number)row.get(4)).intValue());rarities.put(id(row.get(0)),((Number)row.get(8)).intValue());
-            stats.put(id(row.get(0)),Arrays.asList(row.get(3),row.get(5),row.get(6),row.get(7)).toString());
+                for(Object reference:(List<?>)row.get(i)){
+                    related.add(id(reference));
+                    if(i<11)catalogLinks.computeIfAbsent(card,k->new HashSet<>()).add(id(reference));
+                }
+            links.put(card,related);
+            types.put(card,((Number)row.get(1)).intValue());
+            jobs.put(card,((Number)row.get(2)).intValue());
+            costs.put(card,((Number)row.get(4)).intValue());
+            rarities.put(card,((Number)row.get(8)).intValue());
+            attack.put(card,((Number)row.get(5)).intValue());
+            health.put(card,((Number)row.get(6)).intValue());
+            stats.put(card,Arrays.asList(row.get(3),row.get(5),row.get(6),row.get(7)).toString());
         }
         for(Object value:table("SkillMaster")){
             List<?> row=(List<?>)value;
             skills.computeIfAbsent(id(row.get(4)),k->new ArrayList<>()).add("SSL_"+id(row.get(0)));
         }
-        Map<Long,List<String>> rules=new HashMap<>();for(String key:byLabel.keySet())if(key.matches("SD_[0-9]+_.+")){String[] parts=key.split("_",3);rules.computeIfAbsent(Long.parseLong(parts[1]),k->new ArrayList<>()).add(parts[2]+"="+byLabel.get(key).get(1));}
+        Map<Long,List<String>> rules=new HashMap<>();
+        Matcher ruleMatcher=RULE_LABEL.matcher("");
+        for(Map.Entry<String,List<Object>> label:byLabel.entrySet()){
+            String key=label.getKey();
+            if(!key.startsWith("SD_")||!ruleMatcher.reset(key).matches())continue;
+            rules.computeIfAbsent(Long.parseLong(ruleMatcher.group(1)),k->new ArrayList<>())
+                .add(ruleMatcher.group(2)+"="+label.getValue().get(1));
+        }
         Map<List<Object>,List<Long>> groups=new LinkedHashMap<>();
-        for(long card:links.keySet()){if(!cardKeys.containsKey(card)||types.getOrDefault(card,0)>=5&&types.getOrDefault(card,0)<=7)continue;List<String> rule=rules.getOrDefault(card,new ArrayList<>());Collections.sort(rule);
-            List<Object> key=Arrays.asList(name(card),types.get(card),jobs.get(card),costs.get(card),rarities.get(card),artwork.get(card),artwork.get(evolved.get(card)),voices.get(card),stats.get(card),rule);groups.computeIfAbsent(key,k->new ArrayList<>()).add(card);
+        Set<List<Object>> originals=new HashSet<>();
+        Map<List<Object>,List<Long>> copies=new HashMap<>();
+        Map<String,List<Long>> icons=new HashMap<>();
+        for(long card:links.keySet()){
+            if(packIds.getOrDefault(card,99999L)<80000&&artwork.get(card)!=null)originals.add(faceKey(card));
+        }
+        for(long card:links.keySet()){
+            int type=types.getOrDefault(card,0);
+            long pack=packIds.getOrDefault(card,99999L);
+            if(!cardKeys.containsKey(card))continue;
+            if(pack==81001&&originals.contains(faceKey(card))){
+                copies.computeIfAbsent(faceKey(card),k->new ArrayList<>()).add(card);
+                continue;
+            }
+            if(type>=5&&type<=7)icons.computeIfAbsent(artwork.get(card),k->new ArrayList<>()).add(card);
+            if(pack==80000||type<1||type>4)continue;
+            List<String> rule=rules.getOrDefault(card,rules.getOrDefault(printBases.get(card),new ArrayList<>()));
+            Collections.sort(rule);
+            Long printingId=printBases.containsKey(card)?card:null;
+            List<Object> key=Arrays.asList(printingId,name(card),types.get(card),jobs.get(card),costs.get(card),rarities.get(card),artwork.get(card),artwork.get(evolved.get(card)),voices.get(card),stats.get(card),rule);groups.computeIfAbsent(key,k->new ArrayList<>()).add(card);
         }
         for(List<Long> group:groups.values()){group.sort(Comparator.comparing((Long c)->packIds.getOrDefault(c,99999L)>=80000).thenComparingLong(c->c));catalogGroups.put(group.get(0),group);}
+        for(Map.Entry<Long,List<Long>> entry:catalogGroups.entrySet()){
+            long card=entry.getKey();
+            Set<Long> ids=new LinkedHashSet<>(entry.getValue());
+            if(entry.getValue().stream().anyMatch(this::collectionPack))
+                ids.addAll(copies.getOrDefault(faceKey(card),Collections.emptyList()));
+            ids.addAll(icons.getOrDefault(artwork.get(card),Collections.emptyList()));
+            for(long link:catalogLinks.getOrDefault(card,Collections.emptySet())){
+                int type=types.getOrDefault(link,0);
+                if(type>=5&&type<=7)ids.add(link);
+            }
+            catalogAliases.put(card,ids);
+        }
+        // CardText labels are shared by normal, evolved and special resource rows.
+        // Collapse only non-catalog aliases, never match user-visible name strings.
+        Map<String,Long> labelOwners=new HashMap<>();
+        for(Map.Entry<Long,List<Long>> group:catalogGroups.entrySet()){
+            long id=group.getKey();
+            for(long peer:group.getValue()){
+                modOwners.put(peer,id);
+                String label=cardKeys.get(peer);
+                if(label!=null)labelOwners.merge(label,id,Math::min);
+                Long evo=evolved.get(peer);
+                if(evo!=null&&evo>0&&!types.containsKey(evo))modOwners.put(evo,id);
+            }
+        }
+        for(Map.Entry<Long,String> row:cardKeys.entrySet()){
+            long id=row.getKey();Long owner=labelOwners.get(row.getValue());
+            if(owner!=null&&!types.containsKey(id))modOwners.putIfAbsent(id,owner);
+        }
         if(directory.containsKey("CardStyleResource")){
-            Map<Long,Map<Long,String>> styles=new HashMap<>();for(Object value:table("CardStyleResource")){List<?> row=(List<?>)value;String art=resourceArt.get(id(row.get(2)));if(art!=null)styles.computeIfAbsent(id(row.get(1)),k->new TreeMap<>()).put(id(row.get(0)),art);}
-            for(long card:cardKeys.keySet()){Map<Long,String> variants=styles.get(card);if(variants==null)continue;styleArt.put(card,new ArrayList<>(variants.values()));Map<Long,String> premium=types.getOrDefault(card,0)==1&&evolved.getOrDefault(card,card)!=card?styles.get(evolved.get(card)):null;if(premium!=null)for(long style:variants.keySet())if(premium.containsKey(style)&&!variants.get(style).equals(premium.get(style))){premiumArt.put(variants.get(style),premium.get(style));premiumArt.put(Long.toString(Long.parseLong(variants.get(style))+1),Long.toString(Long.parseLong(premium.get(style))+1));}}
+            Map<Long,Map<Long,String>> styles=new HashMap<>();for(Object value:table("CardStyleResource")){List<?> row=(List<?>)value;String art=resourceArt.get(id(row.get(2)));if(art!=null&&row.size()>4&&row.get(4) instanceof Number&&id(row.get(4))==101)blackArt.add(art);
+                if(art!=null&&row.size()>3&&row.get(3) instanceof Number){
+                    List<?> text=texts.get(id(row.get(3)));
+                    if(text!=null&&!Objects.equals(text.get(1),cardKeys.get(id(row.get(1))))&&originalLabels.containsKey(text.get(1)))variantNames.put(art,originalLabels.get(text.get(1)));
+                }
+                if(art!=null)styles.computeIfAbsent(id(row.get(1)),k->new TreeMap<>()).put(id(row.get(0)),art);}
+            for(long card:cardKeys.keySet()){
+                Map<Long,String> variants=styles.get(card);
+                if(variants==null)continue;
+                styleArt.put(card,new ArrayList<>(variants.values()));
+                // A style's paired row identifies its foil for spells and amulets
+                // too. Only followers have an additional evolved artwork.
+                long pair=evolved.getOrDefault(card,card);
+                if(!types.containsKey(card)||pair==card||!styles.containsKey(pair))continue;
+                for(Map.Entry<Long,String> variant:variants.entrySet()){
+                    String art=variant.getValue(),foil=styles.get(pair).get(variant.getKey());
+                    if(foil==null||foil.equals(art))continue;
+                    if(types.get(card)==1){
+                        premiumArt.put(art,foil);
+                        premiumArt.put(Long.toString(Long.parseLong(art)+1),Long.toString(Long.parseLong(foil)+1));
+                    }else{
+                        premiumArt.putIfAbsent(art,foil);
+                    }
+                }
+            }
         }
         Map<String,Set<String>> shared=new HashMap<>();
         for(long card:styleArt.keySet()){String art=artwork.get(card);if(art!=null)shared.computeIfAbsent(art,k->new TreeSet<>()).addAll(styleArt.get(card));}
@@ -303,7 +422,21 @@ final class MasterTable {
     boolean fieldsEdited(){return editedFields!=null&&!Arrays.equals(originalFields,editedFields);}
     Map<Long,float[]> changedResourceFields()throws IOException{
         Map<Long,float[]> result=new LinkedHashMap<>();if(!fieldsEdited())return result;
-        for(long id:fieldOffsets.keySet()){float[] all=new float[12];boolean changed=false;for(int state=0;state<3;state++){float[] next=resourceField(id,state,false),old=resourceField(id,state,true);System.arraycopy(next,0,all,state*4,4);changed|=!Arrays.equals(next,old);}if(changed)result.put(id,all);}return result;
+        java.nio.ByteBuffer current=java.nio.ByteBuffer.wrap(editedFields);
+        java.nio.ByteBuffer original=java.nio.ByteBuffer.wrap(originalFields);
+        for(Map.Entry<Long,Integer> entry:fieldOffsets.entrySet()){
+            int start=entry.getValue()+1;
+            // Each of the three states has four MessagePack float32 values.
+            for(int i=0;i<12;i++){
+                int at=start+5*i;
+                if(Float.compare(current.getFloat(at),original.getFloat(at))==0)continue;
+                float[] values=new float[12];
+                for(int j=0;j<values.length;j++)values[j]=current.getFloat(start+5*j);
+                result.put(entry.getKey(),values);
+                break;
+            }
+        }
+        return result;
     }
     Set<Long> resourcesFor(long card){return linkedResources.getOrDefault(resourceGroup.get(card),Collections.emptySet());}
     MasterTable rebaseEditsOnto(MasterTable fresh,long restoredCard)throws IOException{

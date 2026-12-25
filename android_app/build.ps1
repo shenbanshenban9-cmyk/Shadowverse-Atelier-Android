@@ -13,6 +13,8 @@ function Run($Program,[string[]]$Arguments) {
  if($LASTEXITCODE -ne 0){throw "$Program failed with exit code $LASTEXITCODE"}
 }
 $root=$PSScriptRoot
+$shared=Join-Path (Split-Path $root) 'shared'
+if(!(Test-Path -LiteralPath "$shared/leaders.js")){$shared=Join-Path (Split-Path $root) 'rewrite-v1.2/desktop_app'}
 $build=Join-Path (Split-Path $root) '.work/android-v1.1/build'
 $classes=Join-Path $build 'classes'
 $dex=Join-Path $build 'dex'
@@ -34,23 +36,18 @@ New-Item -ItemType Directory -Force $classes,$dex,$dist | Out-Null
 $env:JAVA_HOME=$Jdk
 $tools=Join-Path $Sdk 'build-tools\34.0.0'
 $platform=Join-Path $Sdk 'platforms\android-34\android.jar'
+& "$root/tools/build-leaders.ps1" -Sdk $Sdk -Build $build
+if($LASTEXITCODE -ne 0){throw 'Leader toolchain build failed'}
 & "$root/tools/build-audio.ps1" -Sdk $Sdk -Go $Go
 if($LASTEXITCODE -ne 0){throw 'Audio toolchain build failed'}
 $shizuku=@(Get-ChildItem -LiteralPath "$root/vendor/shizuku" -Filter '*.jar')
+$shizuku+=Get-Item -LiteralPath "$root/vendor/zxing-core-3.5.3.jar"
 $classpath=$platform+';'+($shizuku.FullName -join ';')
 Run 'python' @("$root/tools/update-audio-sources.py")
-$identityStream=[IO.MemoryStream]::new()
-foreach($input in @(@(Get-ChildItem -LiteralPath "$root/src","$root/assets","$root/native","$root/vendor","$root/tools" -Recurse -File)+@(Get-Item -LiteralPath "$root/AndroidManifest.xml","$root/build.ps1") | Where-Object { $_.FullName -notmatch '[\\/](__pycache__|\.git)[\\/]' -and $_.Extension -notin '.pyc','.pyo' } | Sort-Object FullName)){
- $relative=$input.FullName.Substring($root.Length)
- $nameBytes=[Text.Encoding]::UTF8.GetBytes($relative)
- $identityStream.Write($nameBytes,0,$nameBytes.Length)
- $content=[IO.File]::ReadAllBytes($input.FullName)
- $identityStream.Write($content,0,$content.Length)
-}
-$identityHash=[Security.Cryptography.SHA256]::Create()
-try{$buildId=([BitConverter]::ToString($identityHash.ComputeHash($identityStream.ToArray()))).Replace('-','').ToLowerInvariant().Substring(0,12)}finally{$identityHash.Dispose();$identityStream.Dispose()}
+$buildId=& "$root/tools/verify-source.ps1" -Root $root
+if($buildId -notmatch '^android-1\.2\.0-[a-f0-9]{12}$'){throw 'Source verification failed'}
 $buildInfo=Join-Path $build 'BuildInfo.java'
-[IO.File]::WriteAllText($buildInfo,('package com.atelier.android; final class BuildInfo { static final String ID="android-1.1.1-'+$buildId+'"; }'),[Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText($buildInfo,('package com.atelier.android; final class BuildInfo { static final String ID="'+$buildId+'"; }'),[Text.UTF8Encoding]::new($false))
 $sources=@(Get-ChildItem -LiteralPath (Join-Path $root 'src') -Filter '*.java')
 foreach($file in $sources){
  $value=[IO.File]::ReadAllText($file.FullName)
@@ -64,24 +61,31 @@ $hero=Join-Path $assets 'hero'
 New-Item -ItemType Directory -Force $assets,$hero | Out-Null
 Copy-Item -LiteralPath "$root/assets/audio-licenses" -Destination $assets -Recurse -Force
 Copy-Item -LiteralPath "$root\assets\home.html" -Destination $assets -Force
-foreach($page in @("library","detail","settings","background","guide","homes")){Copy-Item -LiteralPath "$root/assets/$page.html" -Destination $assets -Force}
-Copy-Item -LiteralPath (Join-Path (Split-Path $root) 'shared/home_entry.webp') -Destination "$assets/cover-home.webp" -Force
+Copy-Item -LiteralPath "$root/assets/mods.html" -Destination $assets -Force
+foreach($asset in @("wallpaper.js","wallpaper.css")){Copy-Item -LiteralPath "$root/assets/$asset" -Destination $assets -Force}
+foreach($file in @('mods.css','mods.js','leaders.js')){Copy-Item -LiteralPath (Join-Path $shared "$file") -Destination $assets -Force}
+foreach($page in @("library","detail","settings","background","guide","homes","leaders")){Copy-Item -LiteralPath "$root/assets/$page.html" -Destination $assets -Force}
+Copy-Item -LiteralPath (Join-Path $shared 'leader_entry.png') -Destination "$assets/leader_entry.png" -Force
+Copy-Item -LiteralPath (Join-Path $shared 'home_entry.webp') -Destination "$assets/cover-home.webp" -Force
 Copy-Item -LiteralPath "$root/assets/voice.js" -Destination $assets -Force
 Copy-Item -LiteralPath "$root/assets/mobile.css" -Destination $assets -Force
+Copy-Item -LiteralPath "$root/assets/legacy-card-index.tsv.gz" -Destination "$assets/legacy-card-index.bin" -Force
 Copy-Item -LiteralPath "$root/assets/foil-webgl.js" -Destination "$assets/foil-webgl.js" -Force
+Copy-Item -LiteralPath "$root/assets/foil-studio.js" -Destination "$assets/foil-studio.js" -Force
+Copy-Item -LiteralPath "$root/assets/foil-studio.css" -Destination "$assets/foil-studio.css" -Force
 Copy-Item -LiteralPath "$root/assets/foil-native.js" -Destination "$assets/foil-native.js" -Force
 Copy-Item -LiteralPath "$root/vendor/shizuku/LICENSE" -Destination "$assets/shizuku-LICENSE.txt" -Force
 foreach($pair in @(@("tile0.webp","cover-card.webp"),@("tile1.webp","cover-stage.webp"))){
- Copy-Item -LiteralPath (Join-Path (Split-Path $root) ("shared/hero1223/"+$pair[0])) -Destination (Join-Path $assets $pair[1]) -Force
+ Copy-Item -LiteralPath (Join-Path $shared ("hero1223/"+$pair[0])) -Destination (Join-Path $assets $pair[1]) -Force
 }
-Copy-Item -LiteralPath (Join-Path (Split-Path $root) 'shared\candidate.bin') -Destination "$assets\bundle.bin" -Force
+Copy-Item -LiteralPath (Join-Path $shared 'candidate.bin') -Destination "$assets\bundle.bin" -Force
 foreach($name in @('class_1223.skel','hero.atlas','hero.png','spine-player.min.css','spine-player.min.js','LICENSE')){
- Copy-Item -LiteralPath (Join-Path (Split-Path $root) "shared\hero1223\$name") -Destination $hero -Force
+ Copy-Item -LiteralPath (Join-Path $shared "hero1223\$name") -Destination $hero -Force
 }
 Copy-Item -LiteralPath "$root/vendor/ww2ogg/packed_codebooks_aoTuV_603.bin" -Destination $assets -Force
 Copy-Item -LiteralPath "$root/vendor/texture-decoder/LICENSE" -Destination "$assets/texture-decoder-license.txt" -Force
 Copy-Item -LiteralPath "$root/vendor/ww2ogg/COPYING" -Destination "$assets/ww2ogg-license.txt" -Force
-Copy-Item -LiteralPath (Join-Path (Split-Path $root) 'shared/lib/unitypy-1.25.4.dist-info/licenses/LICENSE') -Destination "$assets/unitypy-license.txt" -Force
+Copy-Item -LiteralPath (Join-Path $shared 'lib/unitypy-1.25.4.dist-info/licenses/LICENSE') -Destination "$assets/unitypy-license.txt" -Force
 Run "$tools\aapt.exe" @('package','-f','-M',"$root\AndroidManifest.xml",'-I',$platform,'-A',$assets,'-S',"$root\res",'-F',"$build\unsigned.apk")
 $compiler=Join-Path $Sdk 'ndk/26.3.11579264/toolchains/llvm/prebuilt/windows-x86_64/bin/clang++.exe'
 $ww=Join-Path $root 'vendor/ww2ogg/src'
@@ -96,7 +100,7 @@ foreach($target in @(@('arm64-v8a','aarch64-linux-android26'),@('armeabi-v7a','a
  }
  Push-Location $build
  try{Run "$tools/aapt.exe" @('add',"$build/unsigned.apk",$entry)}finally{Pop-Location}
- foreach($audioLib in @('libatelier_encoder.so','libatelier_wemtool.so')){
+ foreach($audioLib in @('libatelier_encoder.so','libatelier_wemtool.so','libatelier_leaders.so')){
   Push-Location $build
   try{Run "$tools/aapt.exe" @('add',"$build/unsigned.apk",("lib/"+$target[0]+"/"+$audioLib))}finally{Pop-Location}
  }
@@ -104,9 +108,13 @@ foreach($target in @(@('arm64-v8a','aarch64-linux-android26'),@('armeabi-v7a','a
 Push-Location $dex
 try{Run "$tools\aapt.exe" @('add',"$build\unsigned.apk",'classes.dex')}finally{Pop-Location}
 Run "$tools\zipalign.exe" @('-f','4',"$build\unsigned.apk","$build\aligned.apk")
-$apk=Join-Path $dist 'Shadowverse-Atelier-Android-v1.1.1.apk'
+$apk=Join-Path $dist 'Shadowverse-Atelier-Android-v1.2.0.apk'
 Run "$tools\apksigner.bat" @('sign','--ks',$SigningKeystore,'--ks-key-alias',$SigningKeyAlias,'--ks-pass',('pass:'+$SigningStorePassword),'--key-pass',('pass:'+$SigningKeyPassword),'--out',$apk,"$build\aligned.apk")
 Run "$tools\apksigner.bat" @('verify','--verbose',$apk)
+$apkName=[IO.Path]::GetFileName($apk)
+$version=[IO.Path]::GetFileNameWithoutExtension($apk).Substring('Shadowverse-Atelier-Android-'.Length)
+$checksum=(Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText((Join-Path $dist "SHA256-$version.txt"),"$checksum  $apkName`n",[Text.UTF8Encoding]::new($false))
 Get-Item -LiteralPath $apk | Select-Object FullName,Length
 
 

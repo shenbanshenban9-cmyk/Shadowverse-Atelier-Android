@@ -41,7 +41,7 @@ final class HomeResources {
             }
             queue.addAll(source.dependencies(resource));
         }
-        HomeBundleFlattener.flatten(home);
+        HomeBundleFlattener.flatten(home,donor>=992501&&donor<=992514);
         boolean root=false,container=false;
         for(String file:new ArrayList<>(home.files.keySet()))if((home.flags.get(file)&4)!=0){
             SerializedAssets assets=new SerializedAssets(home.files.get(file));
@@ -83,7 +83,7 @@ final class HomeResources {
         if(offset>raw.length-4)throw new IOException("主界面文本字段不完整");int size=in.getInt(offset);offset+=4;
         if(size<0||size>raw.length-offset)throw new IOException("主界面动作数据不完整");
         byte[] content=Arrays.copyOfRange(raw,offset,offset+size);
-        String binary=new String(content,StandardCharsets.ISO_8859_1);Pattern event=Pattern.compile("(?:(?:1_JP|2_US)/)?(?:Play_)?dx_home_"+donor+"_[A-Za-z0-9_]+(?:\\.mp3)?");
+        String binary=new String(content,StandardCharsets.ISO_8859_1);Pattern event=Pattern.compile("(?:(?:1_JP|2_US|JP|US)/)?(?:Play_)?dx_home_"+donor+"_[A-Za-z0-9_]+(?: ?\\.mp3)?");
         Matcher matcher=event.matcher(binary);List<int[]> positions=new ArrayList<>();while(matcher.find())positions.add(new int[]{matcher.start(),matcher.end()});
         for(int n=positions.size()-1;n>=0;n--){
             int[] range=positions.get(n);String before=binary.substring(range[0],range[1]),after=before.replace("dx_home_"+donor+"_","dx_home_"+target+"_");

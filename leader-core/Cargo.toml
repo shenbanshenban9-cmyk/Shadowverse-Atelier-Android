@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/atelier-web",
+    "crates/atelier-preview",
+    "crates/atelier-master",
+    "crates/atelier-unity",
+    "crates/atelier-tex",
+    "crates/atelier-audio",
+    "crates/atelier-core",
+    "crates/atelier-cli",
+    "crates/atelier-desktop",
+]
+
+[workspace.package]
+version = "1.2.0"
+edition = "2021"
+
+[workspace.lints.clippy]
+all = "warn"
+

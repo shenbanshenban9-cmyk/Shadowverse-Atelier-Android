@@ -18,6 +18,32 @@ final class AppliedResources {
             JSONObject data=index();JSONObject previous=data.optJSONObject(name);StringBuilder hex=new StringBuilder();for(byte b:sha.digest())hex.append(String.format(Locale.ROOT,"%02x",b&255));data.put(name,new JSONObject().put("blob",id).put("seed",Long.toString(seed)).put("owner",Long.toString(owner)).put("sha256",hex));save(data);discard(previous);
         }catch(Exception e){f.delete();throw e;}
     }
+    // Reclaim immutable paused blobs in one index update. Keep the source alive until
+    // both the new resource index and the edit journal have been committed.
+    synchronized void reactivate(File folder,JSONArray rows)throws Exception{
+        if(rows.length()==0)return;
+        JSONObject data=index();List<File> created=new ArrayList<>();
+        try{
+            for(int i=0;i<rows.length();i++){
+                JSONObject row=rows.getJSONObject(i);
+                String name=row.getString("name");
+                if(data.has(name))throw new IOException("这项资源已有新修改，已保留停用版本");
+                String id=UUID.randomUUID().toString().replace("-","");
+                File f=new File(root,id);
+                PausedMods.linkOrCopy(PausedMods.blob(folder,i),f);created.add(f);
+                JSONObject meta=new JSONObject(row.toString()).put("blob",id);
+                meta.remove("name");meta.remove("target");meta.remove("baseline");
+                data.put(name,meta);
+            }
+            save(data);
+        }catch(Exception failure){for(File f:created)f.delete();throw failure;}
+    }
+    synchronized void removeAll(Collection<String> paths)throws Exception{
+        if(paths.isEmpty())return;
+        JSONObject data=index();List<JSONObject> old=new ArrayList<>();
+        for(String path:paths){old.add(data.optJSONObject(path));data.remove(path);}
+        save(data);for(JSONObject previous:old)discard(previous);
+    }
     synchronized void remove(String name)throws Exception{JSONObject data=index();JSONObject previous=data.optJSONObject(name);data.remove(name);save(data);discard(previous);}
     synchronized void clear()throws Exception{JSONObject data=index();save(new JSONObject());for(Iterator<String> it=data.keys();it.hasNext();)discard(data.optJSONObject(it.next()));}
     private void discard(JSONObject row){if(row!=null)try{blob(row).delete();}catch(Exception ignored){}}

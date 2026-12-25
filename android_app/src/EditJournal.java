@@ -20,7 +20,7 @@ final class EditJournal {
     }
     synchronized JSONObject snapshot(MasterTable master)throws Exception{
         JSONObject root=read(),names=section(root,"names"),fields=section(root,"fields");
-        for(Map.Entry<Long,String> card:master.cardKeys.entrySet())if(!Objects.equals(master.name(card.getKey()),master.originalLabels.get(card.getValue())))names.put(Long.toString(card.getKey()),master.name(card.getKey()));
+        for(Map.Entry<Long,String> card:master.cardKeys.entrySet())if(!Objects.equals(master.name(card.getKey()),master.originalLabels.get(card.getValue())))names.put(Long.toString(master.modOwner(card.getKey())),master.name(card.getKey()));
         for(Map.Entry<Long,float[]> entry:master.changedResourceFields().entrySet()){JSONArray values=new JSONArray();for(float n:entry.getValue())values.put((double)n);fields.put(Long.toString(entry.getKey()),values);}
         return root;
     }

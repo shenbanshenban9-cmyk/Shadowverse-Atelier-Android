@@ -17,7 +17,10 @@ final class FoilPreview {
         if(material==null)throw new IOException("没有可预览的闪卡材质");UnityTree.Value props=material.get("m_SavedProperties");pairs(props.get("m_TexEnvs"),slots);pairs(props.get("m_Floats"),floats);pairs(props.get("m_Colors"),colors);
     }
     private static void pairs(UnityTree.Value array,Map<String,UnityTree.Value> into)throws IOException{for(UnityTree.Value v:array.array().children)into.put(v.get("first").text,v.get("second"));}
-    private float value(String key,float fallback)throws Exception{return floats.containsKey(key)?floats.get(key).decimal():fallback;}
+    private static float finite(float v,float fallback){return Float.isFinite(v)?v:fallback;}
+    private float value(String key,float fallback)throws Exception{
+        return floats.containsKey(key)?finite(floats.get(key).decimal(),fallback):fallback;
+    }
     private boolean exists(String slot)throws Exception{return slots.containsKey(slot)&&slots.get(slot).get("m_Texture").get("m_PathID").number()!=0;}
     private String[] texture(String slot)throws Exception{
         UnityTree.Value pointer=slots.get(slot).get("m_Texture");int index=(int)pointer.get("m_FileID").number();long id=pointer.get("m_PathID").number();String file=materialFile;
@@ -26,27 +29,85 @@ final class FoilPreview {
     }
     private String image(String slot,UnityTree.Value tint)throws Exception{return image(slot,tint,384);}
     private String image(String slot,UnityTree.Value tint,int limit)throws Exception{
-        String[] ref=texture(slot);Bitmap original=new TextureBundle(bundle.encode(),ref[1],ref[0]).bitmap();int w=Math.min(limit,original.getWidth()),h=Math.max(1,Math.round(w*(float)original.getHeight()/original.getWidth()));Bitmap resized=Bitmap.createScaledBitmap(original,w,h,true);if(resized!=original)original.recycle();
+        return image(texture(slot),tint,limit,bundle.encode());
+    }
+    private String image(String[] ref,UnityTree.Value tint,int limit,byte[] archive)throws Exception{
+        TextureBundle map=new TextureBundle(archive,ref[1],ref[0]);
+        int w=Math.min(limit,map.width),h=Math.max(1,Math.round(w*(float)map.height/map.width));
+        // Drawing a straight-alpha bitmap through Canvas discards hidden RGB and
+        // is rejected on some Android versions, even for a same-size resize.
+        Bitmap resized;
+        if(w==map.width){
+            resized=map.pngBitmap();
+        }else{
+            Bitmap original=map.bitmap();
+            try{resized=Bitmap.createScaledBitmap(original,w,h,true);}
+            finally{original.recycle();}
+        }
         try{if(tint!=null){if(!resized.isMutable()){Bitmap mutable=resized.copy(Bitmap.Config.ARGB_8888,true);resized.recycle();resized=mutable;}int[] pixels=new int[w*h];resized.getPixels(pixels,0,w,0,0,w,h);float r=tint.get("r").decimal(),g=tint.get("g").decimal(),b=tint.get("b").decimal();for(int i=0;i<pixels.length;i++){int c=pixels[i];pixels[i]=(c&0xff000000)|Math.min(255,Math.max(0,Math.round(((c>>>16)&255)*r)))<<16|Math.min(255,Math.max(0,Math.round(((c>>>8)&255)*g)))<<8|Math.min(255,Math.max(0,Math.round((c&255)*b)));}resized.setPixels(pixels,0,w,0,0,w,h);}
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();resized.compress(Bitmap.CompressFormat.PNG,100,bytes);return "data:image/png;base64,"+Base64.encodeToString(bytes.toByteArray(),Base64.NO_WRAP);
         }finally{resized.recycle();}
     }
-    private JSONArray vector(UnityTree.Value v,String a,String b)throws Exception{return new JSONArray().put((double)v.get(a).decimal()).put((double)v.get(b).decimal());}
+    private JSONArray vector(UnityTree.Value v,String a,String b)throws Exception{
+        return new JSONArray().put(finite(v.get(a).decimal(),0)).put(finite(v.get(b).decimal(),0));
+    }
     JSONObject preview()throws Exception{
         JSONArray layers=new JSONArray(),distortion=new JSONArray();Set<String> keywords=new HashSet<>();UnityTree.Value valid=material.optional("m_ValidKeywords");if(valid!=null)for(UnityTree.Value v:valid.array().children)keywords.add(v.text);
         for(String slot:new TreeSet<>(slots.keySet()))if(slot.matches("_(Front|Back|Middle)[0-9]+Tex")&&exists(slot)){
             String key=slot.substring(0,slot.length()-3),required=key.startsWith("_Middle")?Integer.parseInt(key.substring(7))<=2?"USE_MIDDLE1_2":"USE_MIDDLE3_4":key.matches("_(Back|Front)[34]")?key.startsWith("_Back")?"USE_BACK3_4":"USE_FRONT3_4":null;
             if(valid!=null&&required!=null&&!keywords.contains(required))continue;UnityTree.Value env=slots.get(slot),color=colors.get(key+"Color");
-            layers.put(new JSONObject().put("kind",key).put("image",image(slot,color)).put("u",value(key+"ScrollU",0)).put("v",value(key+"ScrollV",0)).put("rotation",value(key+"Rotate",0)).put("angle",value(key+"ScrollAngle",0)).put("offset",vector(env.get("m_Offset"),"x","y")).put("scale",vector(env.get("m_Scale"),"x","y")).put("flash",(valid==null||keywords.contains("USE_FLASH"))&&value(key+"_Flash",0)!=0).put("speed",value(key+"FlashSpeed",1)).put("minimum",value(key+"FlashMin",0)).put("maximum",value(key+"FlashMax",1)).put("spiral",value(key+"Spiral",0)).put("warp",(int)value(key+"_Distortion",0)).put("motion",(int)value(key+"_MoveType",1)).put("fixed",value(key+"FixedRotate",0)).put("blend",(int)value(key+"_RenderType",1)).put("alpha",color==null?1:color.get("a").decimal()));
+            layers.put(new JSONObject().put("kind",key).put("image",image(slot,color)).put("u",value(key+"ScrollU",0)).put("v",value(key+"ScrollV",0)).put("rotation",value(key+"Rotate",0)).put("angle",value(key+"ScrollAngle",0)).put("offset",vector(env.get("m_Offset"),"x","y")).put("scale",vector(env.get("m_Scale"),"x","y")).put("flash",(valid==null||keywords.contains("USE_FLASH"))&&value(key+"_Flash",0)!=0).put("speed",value(key+"FlashSpeed",1)).put("minimum",value(key+"FlashMin",0)).put("maximum",value(key+"FlashMax",1)).put("spiral",value(key+"Spiral",0)).put("warp",(int)value(key+"_Distortion",0)).put("motion",(int)value(key+"_MoveType",1)).put("fixed",value(key+"FixedRotate",0)).put("blend",(int)value(key+"_RenderType",1)).put("alpha",color==null?1:finite(color.get("a").decimal(),1)));
         }
         for(int i=1;i<=2;i++){String key="_Distortion"+i,slot=key+"Tex";if(!exists(slot)||valid!=null&&!keywords.contains("USE_DISTORTION"+i)){distortion.put(JSONObject.NULL);continue;}UnityTree.Value env=slots.get(slot);distortion.put(new JSONObject().put("image",image(slot,null)).put("radial",texture(slot)[1].toLowerCase(Locale.ROOT).contains("_ring")).put("scale",vector(env.get("m_Scale"),"x","y")).put("offset",vector(env.get("m_Offset"),"x","y")).put("u",value(key+"ScrollU",0)).put("v",value(key+"ScrollV",0)).put("angle",value(key+"ScrollAngle",0)).put("rotation",value(key+"Rotate",0)).put("motion",(int)value(key+"_MoveType",1)).put("fixed",0).put("spiral",value(key+"Spiral",0)).put("intensity",new JSONArray().put(value(key+"IntensityU",0)).put(value(key+"IntensityV",0))));}
         return new JSONObject().put("layers",layers).put("distortion",distortion).put("mask",exists("_MaskTex")?image("_MaskTex",null):JSONObject.NULL).put("secondary",exists("_MaskTexSub")?image("_MaskTexSub",null):JSONObject.NULL);
     }
+    private JSONObject maskChannels(String[] ref,byte[] archive)throws Exception{
+        TextureBundle tex=new TextureBundle(archive,ref[1],ref[0]);
+        int w=tex.width,h=tex.height;
+        if(w<1||h<1||w>2048||h>2048)throw new IOException("蒙版尺寸异常");
+        int[] colors=tex.argb();
+        byte[] rgba=new byte[w*h*4];
+        int pos=0;
+        for(int row=h-1;row>=0;row--)for(int x=0;x<w;x++){
+            int c=colors[row*w+x];
+            rgba[pos++]=(byte)(c>>16);rgba[pos++]=(byte)(c>>8);
+            rgba[pos++]=(byte)c;rgba[pos++]=(byte)(c>>24);
+        }
+        return new JSONObject().put("width",w).put("height",h)
+            .put("rgba",Base64.encodeToString(rgba,Base64.NO_WRAP|Base64.URL_SAFE));
+    }
+    // Unity may leave NaN offsets on unused maps. A single such field would
+    // otherwise invalidate the entire JSON object sent to the WebView.
+    JSONObject nativeValues()throws Exception{
+        JSONObject values=new JSONObject();
+        for(String key:floats.keySet())values.put(key,new JSONArray().put(value(key,0)));
+        for(String key:colors.keySet()){
+            UnityTree.Value c=colors.get(key);
+            values.put(key,new JSONArray()
+                .put(finite(c.get("r").decimal(),0)).put(finite(c.get("g").decimal(),0))
+                .put(finite(c.get("b").decimal(),0)).put(finite(c.get("a").decimal(),1)));
+        }
+        for(String key:slots.keySet()){
+            if(!key.equals("_MainTex")&&!exists(key))continue;
+            UnityTree.Value env=slots.get(key),scale=env.get("m_Scale"),offset=env.get("m_Offset");
+            values.put(key+"_ST",new JSONArray()
+                .put(finite(scale.get("x").decimal(),1)).put(finite(scale.get("y").decimal(),1))
+                .put(finite(offset.get("x").decimal(),0)).put(finite(offset.get("y").decimal(),0)));
+        }
+        return values;
+    }
     JSONObject nativeInputs()throws Exception{
-        JSONObject values=new JSONObject(),textures=new JSONObject();
-        for(String key:floats.keySet())values.put(key,new JSONArray().put(floats.get(key).decimal()));
-        for(String key:colors.keySet()){UnityTree.Value c=colors.get(key);values.put(key,new JSONArray().put(c.get("r").decimal()).put(c.get("g").decimal()).put(c.get("b").decimal()).put(c.get("a").decimal()));}
-        for(String key:slots.keySet()){UnityTree.Value env=slots.get(key);values.put(key+"_ST",new JSONArray().put(env.get("m_Scale").get("x").decimal()).put(env.get("m_Scale").get("y").decimal()).put(env.get("m_Offset").get("x").decimal()).put(env.get("m_Offset").get("y").decimal()));if(!key.equals("_MainTex")&&exists(key))textures.put(key,image(key,null,2048));}
+        JSONObject values=nativeValues(),textures=new JSONObject();
+        byte[] archive=bundle.encode();
+        Map<String,Object> encoded=new HashMap<>();
+        for(String key:slots.keySet()){
+            if(key.equals("_MainTex")||!exists(key))continue;
+            String[] ref=texture(key);
+            boolean mask=key.equals("_MaskTex")||key.equals("_MaskTexSub");
+            String id=ref[0]+":"+ref[2]+":"+mask;
+            if(!encoded.containsKey(id))encoded.put(id,mask?maskChannels(ref,archive):image(ref,null,2048,archive));
+            textures.put(key,encoded.get(id));
+        }
         return new JSONObject().put("values",values).put("textures",textures);
     }
     void preset(String mode)throws Exception{

@@ -26,6 +26,25 @@ final class CardBackups {
         }
         return Files.readAllBytes(target.toPath());
     }
+    synchronized void captureFrom(String hash,InputStream source,String expected)throws Exception{
+        try(InputStream in=source){
+            File target=file(hash);
+            if(!target.exists()){
+                File temp=File.createTempFile("original-",".tmp",root);
+                try{
+                    long length=Files.copy(in,temp.toPath(),StandardCopyOption.REPLACE_EXISTING);
+                    if(length<1||length>512L*1024*1024)throw new IOException("原件大小异常");
+                    if(expected!=null&&!expected.equals(PausedMods.digest(new FileInputStream(temp))))
+                        throw new IOException("备份时游戏资源已变化，请重新读取目录");
+                    Files.move(temp.toPath(),target.toPath());
+                }finally{temp.delete();}
+            }else if(expected!=null&&!expected.equals(PausedMods.digest(open(hash)))){
+                throw new IOException("原件库与恢复包不一致，已保留现有备份");
+            }
+        }
+    }
+    File originalFile(String hash)throws IOException{return file(hash);}
+    InputStream open(String hash)throws IOException{return new FileInputStream(file(hash));}
     byte[] read(String hash)throws IOException{return Files.readAllBytes(file(hash).toPath());}
     boolean contains(String hash)throws IOException{return file(hash).isFile();}
     private JSONObject index()throws Exception{

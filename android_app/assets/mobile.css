@@ -4,6 +4,7 @@ body>header,.homes main>header,.home header{display:flex;align-items:center;just
 header small,.homes header small{font-size:10px;letter-spacing:.12em;color:var(--blue);line-height:1.4;max-width:108px;text-align:right}
 header button,.home .settings{min-height:44px;margin:0;border-radius:12px;background:#edf2ff;color:var(--blue);border:0;padding:10px 15px;font-size:15px}
 button,input:not([type=checkbox]):not([type=range]):not([type=radio]),select{border-radius:12px;border-color:#ced7e7;min-height:44px;max-width:100%}
+.fs-studio .fs-confirm.fs-presets form :is(input,button){height:44px;min-height:44px}
 button{font-weight:600;touch-action:manipulation}
 button:focus-visible,input:focus-visible{outline:3px solid #5184ff;outline-offset:1px}
 body:not(.guide) h1{font-size:clamp(28px,6vw,48px);letter-spacing:-.025em;line-height:1.22;margin:22px 0 18px;overflow-wrap:anywhere}
@@ -29,6 +30,14 @@ body #name,body #title{margin-top:7px}
 .setting p:last-child{margin-bottom:0}
 .setting>button{background:#edf2ff;color:var(--blue);border:0;font-size:15px}
 .setting #game,.setting #output,.setting #backup{font-family:monospace;font-size:14px;color:#344664}
+.backup-more{margin-top:-8px;scroll-margin-block:16px}
+.backup-more summary{display:flex;align-items:center;gap:8px;width:fit-content;min-height:44px;padding-right:12px;color:var(--hint);font-size:14px;cursor:pointer;list-style:none}
+.backup-more summary::-webkit-details-marker{display:none}
+.backup-more summary::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+.backup-more[open] summary::after{transform:translateY(2px) rotate(225deg)}
+.backup-more summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px;border-radius:6px}
+.backup-more p{margin:0 0 8px}
+.backup-more button{font-size:14px;color:var(--hint);font-weight:500}
 .settings .toolbar{margin:0;flex-wrap:wrap}
 .settings .toolbar+.toolbar{margin-top:14px}
 .settings .toolbar button{flex:1 1 115px}
@@ -53,7 +62,7 @@ dialog::backdrop{background:#10193588}
  .guide h1{font-size:27px;margin:6px 0}
  .guide main{padding:0 18px;font-size:15px}
 }
-@media(max-width:350px){header small{display:none}.entry small{font-size:12px}.home .entry{padding:12px}}
+@media(max-width:350px){header small{display:none}.home .entry{padding:12px}}
 @media(max-height:480px) and (orientation:landscape){
  body:not(.home):not(.guide) h1{margin:8px 0;font-size:22px}
  .library .filters{height:100%}
@@ -162,7 +171,7 @@ body.home section h1{margin:1.3vmin 0 0;font-weight:900;line-height:1.03;letter-
 .entry:before{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#0c152ce8,transparent 76%)}
 .entry:after{content:"↗";position:absolute;right:3vmin;top:3vmin;width:clamp(28px,8vmin,44px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;font-size:18px;background:#22305149;border:1px solid #fff8;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 .entry span{position:relative}
-.entry small{display:block;margin-top:4px;font-size:clamp(12px,3vmin,17px);font-weight:500;letter-spacing:.04em}
+
 @media(orientation:landscape){
  .home main{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);grid-template-rows:auto minmax(0,1fr);column-gap:var(--gap);padding-bottom:var(--gap)}
  .home header{padding:4px var(--edge)}
@@ -174,7 +183,7 @@ body.home section h1{margin:1.3vmin 0 0;font-weight:900;line-height:1.03;letter-
  .home .cards{background-position:50% 29%}
  .entry:after{right:2vmin;top:2vmin}
 }
-@media(max-height:365px) and (orientation:landscape){.entry small{display:none}.entry:after{width:24px;font-size:14px}}
+@media(max-height:365px) and (orientation:landscape){.entry:after{width:24px;font-size:14px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
 .voice-meter{grid-column:1/-1;min-width:0}
@@ -183,3 +192,12 @@ body.home section h1{margin:1.3vmin 0 0;font-weight:900;line-height:1.03;letter-
 .voice-meter input[type=range]{margin:0;padding:0;min-width:0;width:0;flex:1;height:44px;accent-color:var(--blue);touch-action:pan-y}
 .voice-meter output{width:4ch;text-align:right;font-variant-numeric:tabular-nums;color:var(--blue)}
 .voice-meter [role=status]{font-size:13px;color:var(--blue)}
+
+body.home{overflow:hidden}
+body.home .entries{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr))}
+body.home .entries{position:relative;isolation:isolate;z-index:1}
+body.home .entries>.entry{position:relative;isolation:isolate;grid-column:auto;grid-row:auto;overflow:hidden;min-height:0;min-width:0}
+body.home .leader-tile{position:relative;isolation:isolate;background:linear-gradient(145deg,#849abf,#274575)}
+/* 10864120 · 莉迪耶尔。将卡图的眼睛位置 (43.5%,21.5%) 对齐入口的 (50%,40%)。 */
+.leader-tile img{position:absolute;pointer-events:none;z-index:-1;top:-1%;left:-2%;width:119%;height:190%;max-width:none;object-fit:cover;object-position:43.5% 21.5%}
+@media(max-width:420px){.home .entries .entry{font-size:clamp(16px,5vw,20px);padding:12px}}

@@ -10,11 +10,17 @@ public final class GameDirectoriesTest {
             check(GameDirectories.resourceRoot(new File(root+"/meta")).equals(new File(root).getCanonicalFile()));
             check(GameDirectories.resourceRoot(new File(root+"/dat/MP/MPYO5KYC53KIW72ZJNPCGQBSYU")).equals(new File(root).getCanonicalFile()));
             reject(root+"/../secret");reject(root+"/dat/MP/../../../meta");reject(root+"/dat/MP/short");reject(root+"/config");
+            reject(root+"/dat/../meta");
+            check(!GameDirectories.supported(new File(root+"/dat/..")));
+            check(GameDirectories.tag(root).equals(GameDirectories.tag(root+"/")));
         }
         reject(GameDirectories.BILI+"-other/meta");reject("/storage/emulated/0/Android/data/unrelated/files/meta");
         check(!GameDirectories.supported(new File(GameDirectories.BILI+"/dat")));
         check(GameDirectories.bili(GameDirectories.BILI+"/"));
         File files=new File("user-files");
+        check(!GameDirectories.supported(new File(GameDirectories.GLOBAL+"/Persistent/..")));
+        check(GameDirectories.stateDirectory(files,GameDirectories.GLOBAL+"/Persistent/").equals(new File(files,"channels/global")));
+        check(GameDirectories.label(GameDirectories.GLOBAL+"/").equals("国际服"));
         check(GameDirectories.stateDirectory(files,GameDirectories.OFFICIAL).equals(files));
         check(!GameDirectories.stateDirectory(files,GameDirectories.BILI).equals(files));
         check(GameDirectories.stateDirectory(files,GameDirectories.BILI).equals(new File(files,"channels/bili")));

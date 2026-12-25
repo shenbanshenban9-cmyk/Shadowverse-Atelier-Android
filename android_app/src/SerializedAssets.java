@@ -11,6 +11,7 @@ final class SerializedAssets {
     final int dataOffset;
     final List<Entry> objects=new ArrayList<>();
     final Map<Integer,UnityTree.Node> schemas=new HashMap<>();
+    final Map<List<String>,UnityTree.Node> referenceTypes=new HashMap<>();
     final List<String> externals=new ArrayList<>();
     final List<byte[]> typeRecords=new ArrayList<>();int typeCountOffset,objectCountOffset,objectsEnd,externalCountOffset,externalsEnd;
     final List<byte[]> externalRecords=new ArrayList<>();
@@ -46,14 +47,35 @@ final class SerializedAssets {
             }
             objectsEnd=in.position();int scripts=count(in,65536);for(int i=0;i<scripts;i++){int fid=in.getInt();in.position(BundleArchive.align(in.position(),4));scriptReferences.add(new long[]{fid,in.getLong()});}
             externalCountOffset=in.position();int external=count(in,65536);for(int i=0;i<external;i++){int recordStart=in.position();cstring(in);skip(in,20);int begin=in.position();cstring(in);externals.add(new String(bytes,begin,in.position()-begin-1,StandardCharsets.UTF_8));externalRecords.add(Arrays.copyOfRange(bytes,recordStart,in.position()));}
-            externalsEnd=in.position();if(in.position()>dataOffset)throw new IOException("资源对象目录越界");
+            externalsEnd=in.position();
+            int metadataEnd=Math.addExact(48,header.getInt(20));
+            if(metadataEnd>dataOffset||metadataEnd<externalsEnd+4)throw new IOException("资源对象目录越界");
+            in.limit(metadataEnd);
+            int references=count(in,65536),remainingNodes=1000000;
+            for(int i=0;i<references;i++){
+                int type=in.getInt();in.get();int script=in.getShort();
+                if(type==114||script>=0)skip(in,16);
+                skip(in,16);
+                if(tree){
+                    int nodes=count(in,Math.min(100000,remainingNodes)),strings=count(in,16*1024*1024);
+                    remainingNodes-=nodes;
+                    UnityTree.Node schema=UnityTree.schema(in,nodes,strings);
+                    List<String> key=Arrays.asList(typeName(in),typeName(in),typeName(in));
+                    if(referenceTypes.put(key,schema)!=null)throw new IOException("重复的托管引用类型");
+                }
+            }
+            cstring(in);
         }catch(BufferUnderflowException|IndexOutOfBoundsException|ArithmeticException e){throw new IOException("序列化资源目录损坏",e);}
     }
     private static int count(ByteBuffer in,int max)throws IOException{int n=in.getInt();if(n<0||n>max)throw new IOException("资源计数异常");return n;}
     private static void skip(ByteBuffer in,int n)throws IOException{if(n<0||n>in.remaining())throw new IOException("资源字段越界");in.position(in.position()+n);}
     private static void cstring(ByteBuffer in)throws IOException{int count=0;while(in.hasRemaining()){if(in.get()==0)return;if(++count>4096)break;}throw new IOException("资源字符串异常");}
     byte[] raw(Entry entry){return entry.changed==null?Arrays.copyOfRange(original,entry.start,entry.start+entry.length):entry.changed;}
-    UnityTree.Value tree(Entry entry)throws IOException{return UnityTree.read(entry.schema,raw(entry));}
+    private static String typeName(ByteBuffer in)throws IOException{
+        int start=in.position();cstring(in);
+        return new String(in.array(),start,in.position()-start-1,StandardCharsets.UTF_8);
+    }
+    UnityTree.Value tree(Entry entry)throws IOException{return UnityTree.read(entry.schema,raw(entry),referenceTypes);}
     void save(Entry entry,UnityTree.Value tree)throws IOException{entry.changed=UnityTree.write(tree);}
     byte[] encode()throws IOException{
         List<Entry> ordered=new ArrayList<>(objects);ordered.sort(Comparator.comparingLong(e->e.id));

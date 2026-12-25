@@ -43,20 +43,41 @@ final class UnityTree {
         if(end==start+size)throw new IOException("字段名称不完整");byte[] bytes=new byte[end-start-offset];ByteBuffer copy=input.duplicate();copy.position(start+offset);copy.get(bytes);return new String(bytes,StandardCharsets.UTF_8);
     }
     static Value read(Node schema,byte[] raw)throws IOException{
+        return read(schema,raw,Collections.emptyMap());
+    }
+    static Value read(Node schema,byte[] raw,Map<List<String>,Node> refs)throws IOException{
         if(schema==null)throw new IOException("此资源不含可编辑类型树");ByteBuffer in=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
-        try{Value value=read(schema,in,0);if(in.remaining()!=0)throw new IOException("资源类型树与数据长度不一致："+schema.type+"，剩余 "+in.remaining());return value;}
+        try{Value value=read(schema,in,0,refs);if(in.remaining()!=0)throw new IOException("资源类型树与数据长度不一致："+schema.type+"，剩余 "+in.remaining());return value;}
         catch(BufferUnderflowException|IllegalArgumentException e){throw new IOException("资源字段越界",e);}
     }
     private static int length(ByteBuffer in,int unit)throws IOException{int n=in.getInt();if(n<0||n>(unit==1?192:16)*1024*1024||n>(in.remaining()/Math.max(1,unit)))throw new IOException("资源数组计数无效");return n;}
-    private static Value read(Node node,ByteBuffer in,int depth)throws IOException{
+    private static Value read(Node node,ByteBuffer in,int depth,Map<List<String>,Node> refs)throws IOException{
         if(depth>128)throw new IOException("资源字段层级过深");Value value=new Value(node);
         if(node.type.equals("string")){int n=length(in,1);value.bytes=new byte[n];in.get(value.bytes);value.text=new String(value.bytes,StandardCharsets.UTF_8);value.originalText=value.text;in.position(BundleArchive.align(in.position(),4));}
         else if(node.type.equals("TypelessData")){int n=length(in,1);value.bytes=new byte[n];in.get(value.bytes);}
         else if(node.type.equals("Array")){
             if(node.children.size()!=2)throw new IOException("资源数组结构异常");Node item=node.children.get(1);int n=length(in,item.size>0?item.size:1);
             if(item.children.isEmpty()&&item.size==1&&!item.aligned()){value.bytes=new byte[n];in.get(value.bytes);}
-            else for(int i=0;i<n;i++)value.children.add(read(item,in,depth+1));
-        }else if(!node.children.isEmpty()){for(Node child:node.children)value.children.add(read(child,in,depth+1));}
+            else for(int i=0;i<n;i++)value.children.add(read(item,in,depth+1,refs));
+        }else if(!node.children.isEmpty()){
+            for(Node child:node.children){
+                if(node.type.equals("ReferencedObject")&&child.type.equals("ReferencedObjectData")){
+                    Value type=value.get("type");
+                    String name=type.get("class").text;
+                    if(name==null)throw new IOException("托管引用缺少类型名称");
+                    if(!name.isEmpty()){
+                        Node schema=refs.get(Arrays.asList(name,type.get("ns").text,type.get("asm").text));
+                        if(schema==null)throw new IOException("缺少托管引用类型定义");
+                        Value payload=new Value(child);
+                        payload.children.add(read(schema,in,depth+2,refs));
+                        if(child.aligned())in.position(BundleArchive.align(in.position(),4));
+                        value.children.add(payload);
+                        continue;
+                    }
+                }
+                value.children.add(read(child,in,depth+1,refs));
+            }
+        }
         else{if(node.size<0||node.size>in.remaining())throw new IOException("不支持的资源字段 "+node.type);value.bytes=new byte[node.size];in.get(value.bytes);}
         if(node.aligned())in.position(BundleArchive.align(in.position(),4));return value;
     }
