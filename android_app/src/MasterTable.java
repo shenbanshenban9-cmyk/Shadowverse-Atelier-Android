@@ -30,8 +30,13 @@ final class MasterTable {
     private final Map<Long,String> resourceGroup = new HashMap<>();
     private final Map<Long,Set<Long>> sharedFields=new HashMap<>();
     private final Map<String,Set<Long>> linkedResources = new HashMap<>();
-    private final Map<Long,Integer> fieldOffsets = new HashMap<>();
-    private byte[] originalFields, editedFields;
+    private static final class FieldRow {
+        final int[] at=new int[13];
+        final float[] values=new float[12];
+    }
+    private final Map<Long,FieldRow> fieldRows=new LinkedHashMap<>();
+    private final Map<Long,float[]> fieldEdits=new LinkedHashMap<>();
+    private byte[] originalFields;
     final Map<Long,String> descriptions = new HashMap<>();
     final Map<Long,List<String>> skills = new HashMap<>();
     final Map<Long,String> homeNames=new LinkedHashMap<>();
@@ -332,28 +337,57 @@ final class MasterTable {
         }
     }
 
-    private void loadFields() throws IOException {
-        if(editedFields!=null)return;
+    private synchronized void loadFields() throws IOException {
+        if(originalFields!=null)return;
         byte[] data=rawTable("CardResourceMaster");
         Reader reader=new Reader(data);
         int rows=reader.arrayLength();
-        Map<Long,Integer> offsets=new HashMap<>();
+        Map<Long,FieldRow> fields=new LinkedHashMap<>();
         for(int row=0;row<rows;row++){
             int count=reader.arrayLength();
             long resource=id(reader.read());
-            int startOffset=0;
+            FieldRow field=new FieldRow();
             boolean supported=count>=38;
             for(int i=1;i<count;i++){
                 int pos=reader.position();
-                if(i==26)startOffset=pos;
-                if(i>=26&&i<38&&(data[pos]&255)!=202)supported=false;
-                reader.read();
+                Object value=reader.read();
+                if(i<26||i>=38)continue;
+                int j=i-26;
+                field.at[j]=pos;
+                if(!(value instanceof Number)){supported=false;continue;}
+                float n=((Number)value).floatValue();
+                if(!Float.isFinite(n)||Math.abs(n)>10)supported=false;
+                field.values[j]=n;
+                field.at[j+1]=reader.position();
             }
-            if(supported)offsets.put(resource,startOffset);
+            if(supported)fields.put(resource,field);
         }
+        fieldRows.putAll(fields);
         originalFields=data;
-        editedFields=data.clone();
-        fieldOffsets.putAll(offsets);
+    }
+
+    // A re-encoded table can mix float32, float64 and integer zeroes. Preserve
+    // the original bytes of every untouched value, including its type marker.
+    private byte[] encodeFields()throws IOException{
+        ByteArrayOutputStream raw=new ByteArrayOutputStream(originalFields.length);
+        DataOutputStream out=new DataOutputStream(raw);
+        int cursor=0;
+        for(Map.Entry<Long,FieldRow> entry:fieldRows.entrySet()){
+            float[] edit=fieldEdits.get(entry.getKey());
+            if(edit==null)continue;
+            FieldRow field=entry.getValue();
+            for(int i=0;i<12;i++){
+                if(Float.compare(edit[i],field.values[i])==0)continue;
+                int pos=field.at[i];
+                if(pos<cursor||field.at[i+1]<=pos)throw new IOException("取景数据位置异常");
+                out.write(originalFields,cursor,pos-cursor);
+                if((originalFields[pos]&255)==0xcb){out.writeByte(0xcb);out.writeDouble(edit[i]);}
+                else{out.writeByte(0xca);out.writeFloat(edit[i]);}
+                cursor=field.at[i+1];
+            }
+        }
+        out.write(originalFields,cursor,originalFields.length-cursor);
+        return raw.toByteArray();
     }
 
     float[] field(long card,int state,boolean original)throws IOException{
@@ -362,28 +396,21 @@ final class MasterTable {
     float[] resourceField(Long resource,int state,boolean original)throws IOException{
         if(state<0||state>=3)throw new IOException("无效战场状态");
         loadFields();
-        Integer offset=fieldOffsets.get(resource);
-        if(offset==null)throw new IOException("此卡没有战场取景数据");
-        java.nio.ByteBuffer buf=java.nio.ByteBuffer.wrap(original?originalFields:editedFields);
-        float[] values=new float[4];
-        for(int i=0;i<4;i++)values[i]=buf.getFloat(offset+1+(state*4+i)*5);
-        return values;
+        FieldRow row=fieldRows.get(resource);
+        if(row==null)throw new IOException("未找到这张卡可用的战场取景数据");
+        float[] source=original?row.values:fieldEdits.getOrDefault(resource,row.values);
+        return Arrays.copyOfRange(source,state*4,state*4+4);
+    }
+
+    private void putFields(long resource,float[] data){
+        if(Arrays.equals(data,fieldRows.get(resource).values))fieldEdits.remove(resource);
+        else fieldEdits.put(resource,data);
     }
 
     void setField(long card,int state,float[] values)throws IOException{
         field(card,state,false);
-        if(values!=null){
-            if(values.length!=4)throw new IOException("取景参数数量错误");
-            for(float v:values)if(!Float.isFinite(v)||Math.abs(v)>10)throw new IOException("取景参数超出范围");
-            if(values[0]<=0||values[1]<=0)throw new IOException("取景宽高必须大于零");
-        }
-        java.nio.ByteBuffer buf=java.nio.ByteBuffer.wrap(editedFields);
-        for(long key:linkedResources.get(resourceGroup.get(card))){
-            Integer pos=fieldOffsets.get(key);
-            if(pos==null)continue;
-            int start=pos+state*20;
-            if(values==null)System.arraycopy(originalFields,start,editedFields,start,20);
-            else for(int i=0;i<4;i++)buf.putFloat(start+1+5*i,values[i]);
+        for(long key:resourcesFor(card)){
+            if(fieldRows.containsKey(key))setResourceField(key,state,values);
         }
     }
 
@@ -393,15 +420,19 @@ final class MasterTable {
     void setResourceField(long resource,int state,float[] values)throws IOException{
         resourceField(resource,state,false);
         if(values!=null){if(values.length!=4)throw new IOException("取景参数数量错误");for(float v:values)if(!Float.isFinite(v)||Math.abs(v)>10)throw new IOException("取景参数超出范围");if(values[0]<=0||values[1]<=0)throw new IOException("取景范围必须大于零");}
-        int offset=fieldOffsets.get(resource)+state*20;
-        if(values==null)System.arraycopy(originalFields,offset,editedFields,offset,20);
-        else for(int i=0;i<4;i++)java.nio.ByteBuffer.wrap(editedFields).putFloat(offset+1+5*i,values[i]);
+        float[] original=fieldRows.get(resource).values;
+        float[] next=fieldEdits.getOrDefault(resource,original).clone();
+        System.arraycopy(values==null?original:values,values==null?state*4:0,next,state*4,4);
+        putFields(resource,next);
     }
     MasterTable copyForEdit()throws IOException{
         MasterTable copy=new MasterTable(bytes);
         for(Map.Entry<String,List<Object>> entry:byLabel.entrySet())
             copy.byLabel.get(entry.getKey()).set(1,entry.getValue().get(1));
-        if(editedFields!=null){copy.loadFields();System.arraycopy(editedFields,0,copy.editedFields,0,editedFields.length);}
+        if(fieldsEdited()){
+            copy.loadFields();
+            for(Map.Entry<Long,float[]> e:fieldEdits.entrySet())copy.fieldEdits.put(e.getKey(),e.getValue().clone());
+        }
         return copy;
     }
     void restoreCardFrom(MasterTable original,long card)throws IOException{
@@ -410,8 +441,9 @@ final class MasterTable {
         loadFields();original.loadFields();
         Set<Long> resources=linkedResources.get(resourceGroup.get(card));
         if(resources!=null)for(long resource:resources){
-            Integer to=fieldOffsets.get(resource),from=original.fieldOffsets.get(resource);
-            if(to!=null&&from!=null)System.arraycopy(original.editedFields,from,editedFields,to,60);
+            FieldRow from=original.fieldRows.get(resource);
+            if(fieldRows.containsKey(resource)&&from!=null)
+                putFields(resource,original.fieldEdits.getOrDefault(resource,from.values).clone());
         }
     }
     boolean labelsEdited(){
@@ -419,23 +451,10 @@ final class MasterTable {
             if(!Objects.equals(originalLabels.get(entry.getKey()),entry.getValue().get(1)))return true;
         return false;
     }
-    boolean fieldsEdited(){return editedFields!=null&&!Arrays.equals(originalFields,editedFields);}
+    boolean fieldsEdited(){return !fieldEdits.isEmpty();}
     Map<Long,float[]> changedResourceFields()throws IOException{
-        Map<Long,float[]> result=new LinkedHashMap<>();if(!fieldsEdited())return result;
-        java.nio.ByteBuffer current=java.nio.ByteBuffer.wrap(editedFields);
-        java.nio.ByteBuffer original=java.nio.ByteBuffer.wrap(originalFields);
-        for(Map.Entry<Long,Integer> entry:fieldOffsets.entrySet()){
-            int start=entry.getValue()+1;
-            // Each of the three states has four MessagePack float32 values.
-            for(int i=0;i<12;i++){
-                int at=start+5*i;
-                if(Float.compare(current.getFloat(at),original.getFloat(at))==0)continue;
-                float[] values=new float[12];
-                for(int j=0;j<values.length;j++)values[j]=current.getFloat(start+5*j);
-                result.put(entry.getKey(),values);
-                break;
-            }
-        }
+        Map<Long,float[]> result=new LinkedHashMap<>();
+        for(Map.Entry<Long,float[]> e:fieldEdits.entrySet())result.put(e.getKey(),e.getValue().clone());
         return result;
     }
     Set<Long> resourcesFor(long card){return linkedResources.getOrDefault(resourceGroup.get(card),Collections.emptySet());}
@@ -454,7 +473,7 @@ final class MasterTable {
         Reader reader=new Reader(packed);
         @SuppressWarnings("unchecked")
         Map<String,List<Number>> entries=(Map<String,List<Number>>)reader.read();
-        return replaceTable("CardResourceMaster",editedFields,packed,reader.position(),entries);
+        return replaceTable("CardResourceMaster",encodeFields(),packed,reader.position(),entries);
     }
 
     private static byte[] replaceTable(String name,byte[] source,byte[] bytes,int start,Map<String,List<Number>> directory)throws IOException{

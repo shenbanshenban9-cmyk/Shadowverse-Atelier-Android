@@ -189,11 +189,15 @@ async function openFace(slot){
  document.querySelector('#originalArt').src=picture(slot.path,true);document.querySelector('#currentArt').src=picture(slot.path);
  document.querySelector('#chooseArt').onclick=()=>Atelier.chooseImage(slot.path);
  const panel=document.querySelector('.field-panel'),states=document.querySelector('.field-states'),status=document.querySelector('#fieldStatus');states.replaceChildren();status.textContent='';
- panel.hidden=!d.follower;modal.showModal();if(!d.follower)return;
- const data=JSON.parse(Atelier.fields(slot.art));if(data.error){panel.hidden=true;return}
- const uv=data.current.slice(),original=data.original;const relevant=slot.state===0?[0]:[1,2],rarity=['bronze','silver','gold','legend'][d.rarity-1]||'bronze';
- document.querySelector('#saveFields').onclick=()=>Atelier.saveFields(slot.art,JSON.stringify(uv));
+ const save=document.querySelector('#saveFields');save.onclick=null;save.disabled=true;save.textContent='保存取景';
+ const follower=d.follower||Number(d.card?.type)===1;
+ panel.hidden=!follower;if(!modal.open)modal.showModal();if(!follower)return;
  try{
+ const data=JSON.parse(Atelier.fields(slot.art));
+ if(data?.error)throw Error(data.error);
+ if(![data?.current,data?.original].every(v=>Array.isArray(v)&&v.length===12&&v.every(Number.isFinite)))throw Error('取景参数不完整');
+ const uv=data.current.slice(),original=data.original;const relevant=slot.state===0?[0]:[1,2],rarity=['bronze','silver','gold','legend'][d.rarity-1]||'bronze';
+ if(!relevant.every(s=>uv[s*4]>0&&uv[s*4+1]>0))throw Error('这张卡的取景尺寸无效');
  const art=await loadImage(picture(slot.path));
  for(const state of relevant){
   const frame=await loadImage('https://atelier.invalid/frame/frame2d_field_follower_'+['','evol_','super_evol_'][state]+rarity);
@@ -215,7 +219,14 @@ async function openFace(slot){
    canvas.onpointerup=()=>canvas.onpointermove=null;canvas.onpointercancel=()=>canvas.onpointermove=null};
   draw();
  }
- }catch(e){status.textContent=e.message}
+ if(token===editorToken&&modal.open){
+  save.disabled=false;save.onclick=()=>Atelier.saveFields(slot.art,JSON.stringify(uv));
+ }
+ }catch(e){
+  if(token!==editorToken||!modal.open)return;
+  status.textContent=(e.message||'无法读取取景')+'。请确认游戏资源已下载完整，在设置中重新读取游戏。';
+  save.textContent='重新读取取景';save.disabled=false;save.onclick=()=>openFace(slot);
+ }
 }
 setTimeout(()=>{
  const clips=JSON.parse(Atelier.voices()),host=document.querySelector('#voices');

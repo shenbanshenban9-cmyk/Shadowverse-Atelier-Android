@@ -1,6 +1,7 @@
 package com.atelier.android;
 
 import android.content.ContextWrapper;
+import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import java.io.*;
 import java.nio.file.Files;
@@ -19,6 +20,33 @@ public final class AppUpdatesTest extends ContextWrapper {
     @Override public File getCacheDir(){return dir;}
     @Override public ApplicationInfo getApplicationInfo(){return info;}
     static void check(boolean value){if(!value)throw new AssertionError();}
+    static void ignoredVersions(SharedPreferences prefs,boolean firstRun) {
+        AppUpdates.Result offer=new AppUpdates.Result();
+        offer.program=new AppUpdates.Release("v9.10.0","9.10.0","test.apk");
+        offer.resource="资源 r3";
+        offer.sequence=3;
+        if(firstRun){
+            check(offer.forPrompt(prefs,false).available());
+            offer.ignore(prefs);
+        }
+        check(!offer.forPrompt(prefs,false).available());
+        AppUpdates.Result manual=offer.forPrompt(prefs,true);
+        check(manual.program!=null&&manual.resource!=null);
+        check(!offer.forPrompt(prefs,false).available());
+        offer.sequence=4;
+        offer.resource="资源 r4";
+        AppUpdates.Result resource=offer.forPrompt(prefs,false);
+        check(resource.program==null&&resource.sequence==4&&resource.resource!=null);
+        offer.sequence=3;
+        offer.resource="资源 r3";
+        offer.program=new AppUpdates.Release("v9.10.1","9.10.1","update.apk");
+        AppUpdates.Result newer=offer.forPrompt(prefs,false);
+        check(newer.program!=null&&newer.resource==null);
+        newer.ignore(prefs);
+        check(!offer.forPrompt(prefs,false).available());
+        offer.program=new AppUpdates.Release("v9.10.0","9.10.0","test.apk");
+        offer.ignore(prefs);
+    }
     public static void main(String[] args)throws Exception {
         String name="Shadowverse-Atelier-Android-v9.10.0.apk";
         JSONObject file=new JSONObject().put("name",name).put("size",4000).put("state","uploaded");

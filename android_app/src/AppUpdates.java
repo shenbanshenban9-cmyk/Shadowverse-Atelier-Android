@@ -1,6 +1,7 @@
 package com.atelier.android;
 
 import java.io.*;
+import android.content.SharedPreferences;
 import java.net.URL;
 import java.util.concurrent.FutureTask;
 import javax.net.ssl.HttpsURLConnection;
@@ -20,9 +21,28 @@ final class AppUpdates {
         }
     }
     static final class Result {
+        private static final String SKIP_PROGRAM="updates.ignoredProgram";
+        private static final String SKIP_RESOURCE="updates.ignoredResource";
         Release program;
+        int sequence;
         String resource,issues="";
         boolean available(){return program!=null||resource!=null;}
+        void ignore(SharedPreferences prefs){
+            SharedPreferences.Editor edit=prefs.edit();
+            if(program!=null)edit.putString(SKIP_PROGRAM,program.version);
+            if(resource!=null&&sequence>0)edit.putInt(SKIP_RESOURCE,sequence);
+            edit.apply();
+        }
+        Result forPrompt(SharedPreferences prefs,boolean manual){
+            if(manual)return this;
+            Result result=new Result();
+            if(program!=null&&!program.version.equals(prefs.getString(SKIP_PROGRAM,"")))result.program=program;
+            if(resource!=null&&sequence!=prefs.getInt(SKIP_RESOURCE,-1)){
+                result.resource=resource;
+                result.sequence=sequence;
+            }
+            return result;
+        }
         String summary(boolean manual){
             String text=program==null?"":"影之工坊 v"+program.version+" 可下载，下载后请手动安装。";
             if(resource!=null)text+=(text.isEmpty()?"":"\n\n")+resource;
@@ -75,7 +95,13 @@ final class AppUpdates {
             return data==null?null:parse(new JSONObject(new String(data,"UTF-8")),local);
         });
         new Thread(program,"atelier-release").start();
-        try{result.resource=resources.online();}
+        try{
+            JSONObject offer=resources.online();
+            if(offer!=null){
+                result.sequence=offer.getInt("sequence");
+                result.resource="资源 r"+result.sequence+" · "+offer.getString("note");
+            }
+        }
         catch(Exception e){result.issues+="资源更新检查失败，请检查连接或资源签名。\n";}
         try{result.program=program.get();}
         catch(Exception e){result.issues+="程序版本检查失败，请稍后重试。";}

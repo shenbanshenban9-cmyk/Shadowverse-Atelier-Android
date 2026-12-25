@@ -570,6 +570,10 @@ public final class MainActivity extends Activity {
         for(String art:master.styleArt.getOrDefault(card,Collections.emptyList()))if(!known.contains(art)){known.add(art);if(++highest==group)return art;}throw new IOException("当前卡牌缺少异画组 "+group);
     }
     private String beforeArt(String art){
+        if(master!=null&&master.types.getOrDefault(selected,0)==1){
+            String base=master.artwork.get(selected);
+            if(base!=null&&(base.equals(art)||art.equals(evolvedArt(selected))))return base;
+        }
         if(master!=null)for(String candidate:master.styleArt.getOrDefault(selected,Collections.emptyList()))if(candidate.equals(art)||Long.toString(Long.parseLong(candidate)+1).equals(art))return candidate;
         return art.substring(0,art.length()-2)+String.format(Locale.ROOT,"%02d",Integer.parseInt(art.substring(art.length()-2))/2*2);
     }
@@ -868,8 +872,9 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{
                 checkingHot=false;
                 boolean requested=manualUpdate;manualUpdate=false;
-                if(requested||result.available()){
-                    pendingUpdate=result;showUpdateResult(result,requested);
+                AppUpdates.Result prompt=result.forPrompt(prefs(),requested);
+                if(requested||prompt.available()){
+                    pendingUpdate=prompt;showUpdateResult(prompt,requested);
                 }
             });
         },"atelier-update-check").start();
@@ -885,7 +890,7 @@ public final class MainActivity extends Activity {
             .setTitle(result.available()?"发现更新":"检查更新").setMessage(result.summary(manual));
         if(!result.available())dlg.setPositiveButton("确定",null);
         else{
-            dlg.setNegativeButton("稍后",null);
+            dlg.setNegativeButton("忽略本次更新",(d,w)->result.ignore(prefs()));
             if(result.program!=null){
                 dlg.setPositiveButton("下载新版",(d,w)->{
                     try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(result.program.url)));}
@@ -905,6 +910,11 @@ public final class MainActivity extends Activity {
             }
         }
         updateResult=dlg.show();
+        if(result.available()){
+            Button ignore=updateResult.getButton(DialogInterface.BUTTON_NEGATIVE);
+            ignore.setSingleLine(false);
+            ignore.setMaxLines(2);
+        }
     }
     static String directoryLabel(String raw){
         if(raw==null||raw.isEmpty())return "尚未选择";
@@ -1887,7 +1897,10 @@ public final class MainActivity extends Activity {
                     for(float value:base?master.field(selected,state,true):master.resourceField(master.resourceForArt.getOrDefault(before,Long.parseLong(before)),state,true))original.put(value);
                 }
                 data.put("current",current).put("original",original);
-            }catch(Exception e){try{data.put("error",e.getMessage());}catch(Exception ignored){}}
+            }catch(Exception e){
+                diagnostics.record("WARN","field","取景读取失败 card="+selected+" art="+art,e);
+                try{data.put("error",e instanceof IOException&&e.getMessage()!=null?e.getMessage():"无法读取战场取景参数");}catch(Exception ignored){}
+            }
             return data.toString();
         }
         @JavascriptInterface public void saveFields(String art,String json){
@@ -2262,7 +2275,7 @@ public final class MainActivity extends Activity {
         if(request==GAME){
             new AlertDialog.Builder(this).setTitle("读取游戏目录").setItems(new String[]{"直接填写游戏目录","通过 Shizuku 读取","MT 管理器选择目录","系统目录选择器"},(d,n)->{
                 if(n<2)gamePathDialog(n==1);
-                else if(n==2){Intent launch=getPackageManager().getLaunchIntentForPackage("bin.mt.plus");if(launch==null)error(new IOException("设备上未安装 MT 管理器"));else{startActivity(launch);gamePathDialog(true);}}
+                else if(n==2)openMtDirectoryHelp(request);
                 else systemDirectory(request);
             }).setNegativeButton("取消",null).show();return;
         }
@@ -2273,12 +2286,25 @@ public final class MainActivity extends Activity {
     private void systemDirectory(int request){
         Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-        startActivityForResult(intent,request);
+        if(!MtPicker.tryStart(i->startActivityForResult(i,request),intent))
+            error(new IOException("无法打开系统目录选择器，请检查系统的「文件」应用是否已启用。"));
     }
     private void openMtDirectoryHelp(int request){
-        Intent launch=getPackageManager().getLaunchIntentForPackage("bin.mt.plus");
-        if(launch==null){error(new IOException("设备上未安装 MT 管理器"));return;}
-        startActivity(launch);
+        List<String> editions=MtPicker.installed(getPackageManager());
+        if(editions.size()>1){
+            String[] names=new String[editions.size()];
+            for(int i=0;i<names.length;i++)names[i]=MtPicker.title(editions.get(i));
+            new AlertDialog.Builder(this).setTitle("选择 MT 管理器").setItems(names,
+                (d,n)->openMtDirectory(request,editions.get(n))).setNegativeButton("取消",null).show();
+        }else openMtDirectory(request,editions.isEmpty()?null:editions.get(0));
+    }
+    private void openMtDirectory(int request,String pkg){
+        if(pkg==null||!MtPicker.openApp(this,pkg)){
+            Toast.makeText(this,"无法打开 MT，已改用系统目录选择器",Toast.LENGTH_SHORT).show();
+            systemDirectory(request);
+            return;
+        }
+        if(request==GAME){gamePathDialog(true);return;}
         EditText input=new EditText(this);input.setSingleLine();input.setText(prefs().getString(request==BACKUP?"backupDirectory":"exportDirectory",request==BACKUP?"/storage/emulated/0/Download/影之工坊备份":"/storage/emulated/0/Download/影之工坊"));
         LinearLayout panel=stack();panel.setPadding(dp(20),0,dp(20),0);panel.addView(input);
         new AlertDialog.Builder(this).setTitle(request==BACKUP?"MT 备份目录":"MT 导出目录").setView(panel).setPositiveButton("保存",(d,w)->{
@@ -2313,40 +2339,44 @@ public final class MainActivity extends Activity {
         try{data.writeInterfaceToken(GameReadService.TOKEN);data.writeString(target.getPath());gameReader.transact(3,data,reply,0);reply.readException();}
         finally{data.recycle();reply.recycle();}
     }
-    private void launchMt(String mime,int request){
-        Intent intent=new Intent(Intent.ACTION_GET_CONTENT).setType(mime).addCategory(Intent.CATEGORY_OPENABLE).setPackage("bin.mt.plus");
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        try{startActivityForResult(intent,request);}catch(ActivityNotFoundException e){error(new IOException("未找到 MT 管理器的文件选择接口，请确认已安装最新版 MT"));}
-    }
     private void selectFile(String mime,int request){
-        Intent intent=new Intent(Intent.ACTION_GET_CONTENT);intent.setType(mime);intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);launchPicker(intent,request);
-    }
-    private void launchPicker(Intent base,int request){
-        new AlertDialog.Builder(this).setTitle("选择文件管理器").setItems(new String[]{"MT 管理器","系统文件选择器"},(d,n)->{
-            if(n==0)launchMt(base.getType(),request);
-            else startActivityForResult(Intent.createChooser(base,"选择文件"),request);
+        List<String> editions=MtPicker.installed(getPackageManager());
+        boolean hidden=editions.isEmpty();
+        List<String> names=new ArrayList<>();
+        for(String pkg:editions)names.add(MtPicker.title(pkg));
+        if(hidden)names.add("MT 管理器");
+        names.add("系统文件选择器");
+        new AlertDialog.Builder(this).setTitle("选择文件管理器").setItems(names.toArray(new String[0]),(d,n)->{
+            MtPicker.Starter start=i->startActivityForResult(i,request);
+            if(n<names.size()-1){
+                if(hidden){
+                    if(MtPicker.openMt(start,MtPicker.STANDARD,mime)||MtPicker.openMt(start,MtPicker.CLONE,mime))return;
+                }else if(MtPicker.openMt(start,editions.get(n),mime))return;
+                Toast.makeText(this,"无法打开 MT，已改用系统文件选择器",Toast.LENGTH_SHORT).show();
+            }
+            if(!MtPicker.openSystem(start,mime))error(new IOException("无法打开文件选择器，请检查系统的「文件」应用是否已启用。"));
         }).setNegativeButton("取消",null).show();
     }
     @Override protected void onActivityResult(int request,int result,Intent intent){
         super.onActivityResult(request,result,intent);
         if(request==WALL_IMAGE){
-            Uri chosen=result==RESULT_OK&&intent!=null?intent.getData():null;
+            Uri chosen=result==RESULT_OK?MtPicker.result(intent):null;
             finishWallpaperPicker(chosen!=null&&"content".equals(chosen.getScheme())?chosen:null);
             return;
         }
         if(request==57){if(result==RESULT_OK&&intent!=null)pairPc(intent.getStringExtra("code"),false,scanToSend);return;}
-        if(result!=RESULT_OK||intent==null||intent.getData()==null){
+        Uri chosen=result==RESULT_OK?MtPicker.result(intent):null;
+        if(chosen==null){
             if(request==OUTPUT)exportAfterPick=false;
             return;
         }
-        if(request==CLASSIC_LIBRARY){installLeaderLibrary(intent.getData());return;}
-        if(request==DIAGNOSTICS){writeDiagnostics(intent.getData(),diagnosticDescription);return;}
-        if(request==NAMES){importNames(intent.getData());return;}
-        if(request==VOICE){stageVoice(intent.getData());return;}
-        if(request==IMAGE){stageImage(intent.getData());return;}
-        if(request==STAGE_IMAGE){cropStage(intent.getData());return;}
-        Uri folder=intent.getData();
+        if(request==CLASSIC_LIBRARY){installLeaderLibrary(chosen);return;}
+        if(request==DIAGNOSTICS){writeDiagnostics(chosen,diagnosticDescription);return;}
+        if(request==NAMES){importNames(chosen);return;}
+        if(request==VOICE){stageVoice(chosen);return;}
+        if(request==IMAGE){stageImage(chosen);return;}
+        if(request==STAGE_IMAGE){cropStage(chosen);return;}
+        Uri folder=chosen;
         try{
             int mask=intent.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             if(!DocumentsContract.isTreeUri(folder))throw new IOException("请选择可授权的目录。当前管理器没有返回目录授权，请使用系统目录选择器。");
@@ -3816,7 +3846,7 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("导出错误日志").setView(panel).setNegativeButton("取消",null).setPositiveButton("导出 ZIP",(d,w)->{
             diagnosticDescription=description.getText().toString();
             String stamp=new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",Locale.ROOT).format(new Date());
-            Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT);save.addCategory(Intent.CATEGORY_OPENABLE);save.setType("application/zip");save.putExtra(Intent.EXTRA_TITLE,"影之工坊-v1.2.0-"+stamp+"-"+diagnostics.session+".zip");
+            Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT);save.addCategory(Intent.CATEGORY_OPENABLE);save.setType("application/zip");save.putExtra(Intent.EXTRA_TITLE,"影之工坊-v1.2.1-"+stamp+"-"+diagnostics.session+".zip");
             try{startActivityForResult(save,DIAGNOSTICS);}catch(Exception e){error(e);}
         }).show();
     }

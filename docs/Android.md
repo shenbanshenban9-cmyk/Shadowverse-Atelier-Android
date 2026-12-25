@@ -1,4 +1,4 @@
-# Android v1.2.0
+# Android v1.2.1
 
 使用 PowerShell 7、Python 3、JDK 17、Android SDK platform 34、build-tools 34.0.0、NDK 26.3.11579264、Go 1.23.3 和 Rust stable。请在仓库根目录运行下列命令。签名密钥和密码由构建者在本机配置。自行签名的 APK 无法覆盖官方签名版本。校验自签名包时请传入对应的证书 SHA256。
 

@@ -57,7 +57,7 @@ final class ResourceUpdates {
         JSONObject packet=new JSONObject(buf.toString("UTF-8"));JSONObject p=verify(packet,true);candidate=packet;
         return "资源版本 "+p.getInt("sequence")+"\n"+p.getString("note");
     }
-    String online()throws Exception{
+    JSONObject online()throws Exception{
         byte[] data=AppUpdates.fetch(AppUpdates.RESOURCES,LIMIT);
         synchronized(this){
             candidate=null;
@@ -67,7 +67,7 @@ final class ResourceUpdates {
             if(p.getInt("sequence")<=state.optInt("highest",0))return null;
             if(p.getLong("expires")<=System.currentTimeMillis()/1000)throw new IOException("资源包已过期");
             candidate=packet;
-            return "资源 r"+p.getInt("sequence")+" · "+p.getString("note");
+            return p;
         }
     }
     synchronized void apply(int mode)throws Exception{
