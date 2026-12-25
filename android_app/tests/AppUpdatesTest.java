@@ -51,15 +51,15 @@ public final class AppUpdatesTest extends ContextWrapper {
         String name="Shadowverse-Atelier-Android-v9.10.0.apk";
         JSONObject file=new JSONObject().put("name",name).put("size",4000).put("state","uploaded");
         JSONObject release=new JSONObject().put("tag_name","v9.10.0").put("assets",new JSONArray().put(file));
-        JSONObject hotfix=new JSONObject().put("tag_name","v1.2.2.1").put("assets",new JSONArray().put(
-                new JSONObject().put("name","Shadowverse-Atelier-Android-v1.2.2.1.apk").put("size",4000).put("state","uploaded")));
-        check(AppUpdates.parse(hotfix,"1.2.2").version.equals("1.2.2.1"));
-        check(AppUpdates.parse(hotfix,"1.2.2.1")==null);
-        check(AppUpdates.parse(hotfix,"1.2.3")==null);
-        check(AppUpdates.compareVersions("1.2.2.10","1.2.2.9")>0);
+        JSONObject hotfix=new JSONObject().put("tag_name","v1.2.3.1").put("assets",new JSONArray().put(
+                new JSONObject().put("name","Shadowverse-Atelier-Android-v1.2.3.1.apk").put("size",4000).put("state","uploaded")));
+        check(AppUpdates.parse(hotfix,"1.2.3").version.equals("1.2.3.1"));
+        check(AppUpdates.parse(hotfix,"1.2.3.1")==null);
+        check(AppUpdates.parse(hotfix,"1.2.4")==null);
+        check(AppUpdates.compareVersions("1.2.3.10","1.2.3.9")>0);
         check(AppUpdates.compareVersions("1.2","1.2.0.0")==0);
         check(AppUpdates.compareVersions("999999.999999.999999.999999","999999.999999.999999")>0);
-        for(String invalid:new String[]{"1.2.2.1.0","1.2.2.","1.2.2.-1","1.2.2.1-beta","1.2.2.1000000"}){
+        for(String invalid:new String[]{"1.2.3.1.0","1.2.3.","1.2.3.-1","1.2.3.1-beta","1.2.3.1000000"}){
             try{AppUpdates.compareVersions(invalid,"1.2");throw new AssertionError();}catch(IOException expected){}
         }
         AppUpdates.Result result=new AppUpdates.Result();

@@ -26,10 +26,10 @@ public final class ApkDownloadTest {
     }
     static void check(boolean b){if(!b)throw new AssertionError();}
     public static void main(String[] args)throws Exception{
-        String file="Shadowverse-Atelier-Android-v1.2.2.1.apk";
+        String file="Shadowverse-Atelier-Android-v1.2.3.1.apk";
         byte[] data="test data".getBytes("UTF-8");
         String digest="sha256:"+BackupArchives.hex(MessageDigest.getInstance("SHA-256").digest(data));
-        AppUpdates.Release r=new AppUpdates.Release("v1.2.2.1","1.2.2.1",file,
+        AppUpdates.Release r=new AppUpdates.Release("v1.2.3.1","1.2.3.1",file,
                 "修复备份\n<!-- atelier-mirrors: https://one.example/ https://two.example/ https://three.example/ -->",data.length,digest);
         check(!r.notes.contains("example")&&r.routes.length==4);
         check(ApkDownload.routes("<!-- atelier-mirrors: -->",r.url).length==1);
