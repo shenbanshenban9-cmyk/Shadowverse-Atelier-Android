@@ -33,4 +33,4 @@ foreach($crate in @('atelier-core','atelier-master','atelier-unity','atelier-tex
  }
 }
 $hash=[Security.Cryptography.SHA256]::Create()
-try{'android-1.2.1-'+([BitConverter]::ToString($hash.ComputeHash($stream.ToArray()))).Replace('-','').ToLowerInvariant().Substring(0,12)}finally{$hash.Dispose();$stream.Dispose()}
+try{'android-1.2.2-'+([BitConverter]::ToString($hash.ComputeHash($stream.ToArray()))).Replace('-','').ToLowerInvariant().Substring(0,12)}finally{$hash.Dispose();$stream.Dispose()}

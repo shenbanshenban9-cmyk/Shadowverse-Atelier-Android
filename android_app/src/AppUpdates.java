@@ -14,9 +14,13 @@ final class AppUpdates {
     static final String RESOURCES="https://raw.githubusercontent.com/shenbanshenban9-cmyk/Shadowverse-Atelier/main/updates/windows/stable.json";
 
     static final class Release {
-        final String version,url;
+        final String version,url,notes;
         Release(String tag,String v,String file) {
+            this(tag,v,file,"");
+        }
+        Release(String tag,String v,String file,String body) {
             version=v;
+            notes=UpdateNotes.parse(body);
             url="https://github.com/"+REPO+"/releases/download/"+tag+"/"+file;
         }
     }
@@ -44,7 +48,8 @@ final class AppUpdates {
             return result;
         }
         String summary(boolean manual){
-            String text=program==null?"":"影之工坊 v"+program.version+" 可下载，下载后请手动安装。";
+            String text=program==null?"":"影之工坊 v"+program.version+"\n\n"+
+                (program.notes.isEmpty()?"此版本未附更新说明。":program.notes);
             if(resource!=null)text+=(text.isEmpty()?"":"\n\n")+resource;
             if(manual&&!issues.isEmpty())text+=(text.isEmpty()?"":"\n\n")+issues.trim();
             return text.isEmpty()?"检查完成，暂无程序或资源更新。":text;
@@ -65,7 +70,7 @@ final class AppUpdates {
         for(int n=0;n<files.length();n++){
             JSONObject a=files.getJSONObject(n);
             if(name.equals(a.optString("name"))&&"uploaded".equals(a.optString("state"))&&a.optLong("size")>0)
-                return new Release(tag,v,name);
+                return new Release(tag,v,name,release.isNull("body")?"":release.optString("body",""));
         }
         throw new IOException("未找到对应 APK");
     }

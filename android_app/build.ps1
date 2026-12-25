@@ -45,7 +45,7 @@ $shizuku+=Get-Item -LiteralPath "$root/vendor/zxing-core-3.5.3.jar"
 $classpath=$platform+';'+($shizuku.FullName -join ';')
 Run 'python' @("$root/tools/update-audio-sources.py")
 $buildId=& "$root/tools/verify-source.ps1" -Root $root
-if($buildId -notmatch '^android-1\.2\.1-[a-f0-9]{12}$'){throw 'Source verification failed'}
+if($buildId -notmatch '^android-1\.2\.2-[a-f0-9]{12}$'){throw 'Source verification failed'}
 $buildInfo=Join-Path $build 'BuildInfo.java'
 [IO.File]::WriteAllText($buildInfo,('package com.atelier.android; final class BuildInfo { static final String ID="'+$buildId+'"; }'),[Text.UTF8Encoding]::new($false))
 $sources=@(Get-ChildItem -LiteralPath (Join-Path $root 'src') -Filter '*.java')
@@ -108,7 +108,7 @@ foreach($target in @(@('arm64-v8a','aarch64-linux-android26'),@('armeabi-v7a','a
 Push-Location $dex
 try{Run "$tools\aapt.exe" @('add',"$build\unsigned.apk",'classes.dex')}finally{Pop-Location}
 Run "$tools\zipalign.exe" @('-f','4',"$build\unsigned.apk","$build\aligned.apk")
-$apk=Join-Path $dist 'Shadowverse-Atelier-Android-v1.2.1.apk'
+$apk=Join-Path $dist 'Shadowverse-Atelier-Android-v1.2.2.apk'
 Run "$tools\apksigner.bat" @('sign','--ks',$SigningKeystore,'--ks-key-alias',$SigningKeyAlias,'--ks-pass',('pass:'+$SigningStorePassword),'--key-pass',('pass:'+$SigningKeyPassword),'--out',$apk,"$build\aligned.apk")
 Run "$tools\apksigner.bat" @('verify','--verbose',$apk)
 $apkName=[IO.Path]::GetFileName($apk)

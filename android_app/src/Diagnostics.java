@@ -65,7 +65,7 @@ final class Diagnostics {
             for(String name:new String[]{"app.2.log","app.1.log","app.log"}){File file=new File(directory,name);if(file.isFile()&&System.currentTimeMillis()-file.lastModified()<7L*86400000){zip.putNextEntry(new ZipEntry(name));Files.copy(file.toPath(),zip);zip.closeEntry();names.add(name);}}
             JSONObject env=environment().put("state",state);put(zip,"env.json",env.toString(2));names.add("env.json");
             String traces=exitTraces();if(!traces.isEmpty()){put(zip,"exit-traces.txt",traces);names.add("exit-traces.txt");}
-            put(zip,"problem.txt",redact(description));names.add("problem.txt");put(zip,"manifest.txt","影之工坊 v1.2.1\nExported: "+OffsetDateTime.now()+"\nSession: "+session+"\nFiles: "+names+"\nLimits: recent 7 days / 3 MiB logs\nNo game data, images or audio included.\n");
+            put(zip,"problem.txt",redact(description));names.add("problem.txt");put(zip,"manifest.txt","影之工坊 v1.2.2\nExported: "+OffsetDateTime.now()+"\nSession: "+session+"\nFiles: "+names+"\nLimits: recent 7 days / 3 MiB logs\nNo game data, images or audio included.\n");
         }
     }
     private static void put(ZipOutputStream zip,String name,String value)throws IOException{zip.putNextEntry(new ZipEntry(name));zip.write(value.getBytes(StandardCharsets.UTF_8));zip.closeEntry();}

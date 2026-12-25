@@ -55,6 +55,14 @@ public final class AppUpdatesTest extends ContextWrapper {
         check(!result.available()&&result.summary(true).contains("暂无"));
         result.program=AppUpdates.parse(release,"9.9.9");
         check(result.program.url.endsWith("/v9.10.0/"+name));
+        check(result.program.notes.isEmpty()&&result.summary(true).contains("未附更新说明"));
+        release.put("body","## 更新内容\n- 改进 **文件选择**\n- 安装器支持切换线路\n\n### Bug 修复\n1. 修复[导入](https://example.org/)错误。\n## 更新方法\n下载并覆盖安装\nSHA-256 abc");
+        result.program=AppUpdates.parse(release,"9.9.9");
+        check(result.program.notes.equals("更新内容\n• 改进 文件选择\n• 安装器支持切换线路\n\nBug 修复\n• 修复导入错误。"));
+        check(result.summary(false).contains("改进 文件选择"));
+        check(!result.summary(true).contains("https://"));
+        check(UpdateNotes.parse("# 影之工坊\n## 快速开始\n安装\n### 问题修复\n- 修复读取\n## 下载\n链接").equals("问题修复\n• 修复读取"));
+        check(UpdateNotes.parse(null).isEmpty());
         check(AppUpdates.parse(release,"9.10.0")==null);
         check(AppUpdates.parse(release.put("draft",true),"1.0.0")==null);
         check(AppUpdates.parse(release.put("draft",false).put("prerelease",true),"1.0.0")==null);
