@@ -10,7 +10,7 @@ import java.util.zip.*;
 /** Only Atelier automatic archives. Never consider MODs, exports, or internal originals. */
 final class BackupArchives {
     static boolean supported(String name){
-        return name!=null && name.matches("影之工坊-(?:(?:背景|主界面|主战者)备份-[0-9]+-|(?:自动|配置导入)备份-)(?:[0-9]{13}|[0-9]{8}-[0-9]{6}-[0-9]{3}|[a-f0-9]{32})(?:-[0-9]{13})?(?: \\([0-9]+\\))?[.]zip");
+        return name!=null && name.matches("影之工坊-(?:(?:背景|主界面|主战者)备份-[0-9]+-|(?:自动|配置导入|游戏更新恢复)备份-)(?:[0-9]{13}|[0-9]{8}-[0-9]{6}-[0-9]{3}|[a-f0-9]{32})(?:-[0-9]{13})?(?: \\([0-9]+\\))?[.]zip");
     }
     static boolean recognized(String name){return supported(name)||OriginalStore.volume(name);}
     interface Document {

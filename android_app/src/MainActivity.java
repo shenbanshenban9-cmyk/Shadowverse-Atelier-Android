@@ -777,6 +777,7 @@ public final class MainActivity extends Activity {
         return wall;
     }
     @Override protected void onDestroy(){
+        if(apkUpdate!=null)apkUpdate.close();
         finishWallpaperPicker(null);releaseShelf();
         stopAudio();if(guideDialog!=null)guideDialog.dismiss();disposePage(home);home=null;disposePage(libraryWeb);libraryWeb=null;
         rikka.shizuku.Shizuku.removeBinderReceivedListener(binderReady);rikka.shizuku.Shizuku.removeRequestPermissionResultListener(shizukuPermission);
@@ -849,7 +850,9 @@ public final class MainActivity extends Activity {
     private boolean checkingHot,manualUpdate,launchChecked;
     private AppUpdates.Result pendingUpdate;
     private AlertDialog updateResult;
+    private ApkUpdateDialog apkUpdate;
     private void checkUpdates(boolean manual){
+        if(apkUpdate!=null&&apkUpdate.active())return;
         if(isFinishing()||isDestroyed()||(!manual&&launchChecked))return;
         launchChecked=true;
         if(updateResult!=null&&updateResult.isShowing())return;
@@ -893,8 +896,8 @@ public final class MainActivity extends Activity {
             dlg.setNegativeButton("忽略本次更新",(d,w)->result.ignore(prefs()));
             if(result.program!=null){
                 dlg.setPositiveButton("下载新版",(d,w)->{
-                    try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(result.program.url)));}
-                    catch(ActivityNotFoundException e){Toast.makeText(this,"请先安装浏览器",Toast.LENGTH_LONG).show();}
+                    apkUpdate=new ApkUpdateDialog(this,result.program);
+                    apkUpdate.start();
                 });
             }
             if(result.resource!=null){
@@ -2359,6 +2362,10 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent intent){
         super.onActivityResult(request,result,intent);
+        if(request==ApkUpdateDialog.INSTALL_PERMISSION){
+            if(apkUpdate!=null)apkUpdate.permissionResult();
+            return;
+        }
         if(request==WALL_IMAGE){
             Uri chosen=result==RESULT_OK?MtPicker.result(intent):null;
             finishWallpaperPicker(chosen!=null&&"content".equals(chosen.getScheme())?chosen:null);
@@ -3846,7 +3853,7 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("导出错误日志").setView(panel).setNegativeButton("取消",null).setPositiveButton("导出 ZIP",(d,w)->{
             diagnosticDescription=description.getText().toString();
             String stamp=new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",Locale.ROOT).format(new Date());
-            Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT);save.addCategory(Intent.CATEGORY_OPENABLE);save.setType("application/zip");save.putExtra(Intent.EXTRA_TITLE,"影之工坊-v1.2.1-"+stamp+"-"+diagnostics.session+".zip");
+            Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT);save.addCategory(Intent.CATEGORY_OPENABLE);save.setType("application/zip");save.putExtra(Intent.EXTRA_TITLE,"影之工坊-v"+BuildInfo.VERSION+"-"+stamp+"-"+diagnostics.session+".zip");
             try{startActivityForResult(save,DIAGNOSTICS);}catch(Exception e){error(e);}
         }).show();
     }

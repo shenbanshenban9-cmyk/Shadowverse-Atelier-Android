@@ -33,4 +33,6 @@ foreach($crate in @('atelier-core','atelier-master','atelier-unity','atelier-tex
  }
 }
 $hash=[Security.Cryptography.SHA256]::Create()
-try{'android-1.2.2-'+([BitConverter]::ToString($hash.ComputeHash($stream.ToArray()))).Replace('-','').ToLowerInvariant().Substring(0,12)}finally{$hash.Dispose();$stream.Dispose()}
+$version=([xml][IO.File]::ReadAllText("$Root/AndroidManifest.xml")).manifest.versionName
+if($version -notmatch '^[0-9]{1,6}(?:\.[0-9]{1,6}){1,3}$'){throw 'Invalid Android version'}
+try{"android-$version-"+([BitConverter]::ToString($hash.ComputeHash($stream.ToArray()))).Replace('-','').ToLowerInvariant().Substring(0,12)}finally{$hash.Dispose();$stream.Dispose()}

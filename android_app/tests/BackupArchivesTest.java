@@ -63,6 +63,20 @@ public final class BackupArchivesTest {
                 try(ZipFile zip=new ZipFile(file)){objects+=zip.size()-1;}
             }
             check(objects==6); // first, second, third, other, metadata, new
+            String recovery="影之工坊-游戏更新恢复备份-1798216585181.zip";
+            check(BackupArchives.supported(recovery));
+            check(!BackupArchives.supported("../"+recovery));
+            check(!BackupArchives.supported(recovery.replace("恢复","")));
+            check(!BackupArchives.supported(recovery.replace("1798216585181","123")));
+            File staged=zip(root,"draft",a,"master",b,"home");
+            BackupArchives.Archive recoveryDraft=OriginalStore.pending(recovery,staged);
+            check(store.save(recoveryDraft));
+            OriginalStore reopened=new OriginalStore(dir);
+            check(!reopened.save(OriginalStore.pending(recovery.replace("5181","5182"),staged)));
+            try(OutputStream out=new FileOutputStream(restore)){reopened.export(recovery,out);}
+            check(recoveryDraft.data.equals(OriginalStore.pending(recovery,restore).data));
+            zip(root,"draft","../unsafe","invalid");
+            try{OriginalStore.pending(recovery,staged);throw new AssertionError();}catch(IOException expectedError){}
             File lost=Arrays.stream(root.listFiles()).filter(f->OriginalStore.volume(f.getName())).findFirst().get();
             File legacy=zip(root,"自动备份-20250101-120002-000",b,"new");
             try(RandomAccessFile f=new RandomAccessFile(lost,"rw")){f.setLength(6);}
@@ -97,7 +111,7 @@ public final class BackupArchivesTest {
                 for(File file:interrupted.listFiles())Files.delete(file.toPath());
                 Files.delete(interrupted.toPath());
             }
-            System.out.println("PASS resource dedup, changes, round trips, incremental volumes, corrupt and unrelated file exclusion");
+            System.out.println("PASS game update recovery, resource dedup, changes, round trips, incremental volumes, corrupt and unrelated file exclusion");
         }finally{for(File item:root.listFiles())Files.delete(item.toPath());Files.delete(root.toPath());}
     }
 }

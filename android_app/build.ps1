@@ -45,9 +45,10 @@ $shizuku+=Get-Item -LiteralPath "$root/vendor/zxing-core-3.5.3.jar"
 $classpath=$platform+';'+($shizuku.FullName -join ';')
 Run 'python' @("$root/tools/update-audio-sources.py")
 $buildId=& "$root/tools/verify-source.ps1" -Root $root
-if($buildId -notmatch '^android-1\.2\.2-[a-f0-9]{12}$'){throw 'Source verification failed'}
+$versionName=([xml][IO.File]::ReadAllText("$root/AndroidManifest.xml")).manifest.versionName
+if($buildId -notmatch ('^android-'+[regex]::Escape($versionName)+'-[a-f0-9]{12}$')){throw 'Source verification failed'}
 $buildInfo=Join-Path $build 'BuildInfo.java'
-[IO.File]::WriteAllText($buildInfo,('package com.atelier.android; final class BuildInfo { static final String ID="'+$buildId+'"; }'),[Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText($buildInfo,('package com.atelier.android; final class BuildInfo { static final String VERSION="'+$versionName+'"; static final String ID="'+$buildId+'"; }'),[Text.UTF8Encoding]::new($false))
 $sources=@(Get-ChildItem -LiteralPath (Join-Path $root 'src') -Filter '*.java')
 foreach($file in $sources){
  $value=[IO.File]::ReadAllText($file.FullName)
@@ -108,7 +109,7 @@ foreach($target in @(@('arm64-v8a','aarch64-linux-android26'),@('armeabi-v7a','a
 Push-Location $dex
 try{Run "$tools\aapt.exe" @('add',"$build\unsigned.apk",'classes.dex')}finally{Pop-Location}
 Run "$tools\zipalign.exe" @('-f','4',"$build\unsigned.apk","$build\aligned.apk")
-$apk=Join-Path $dist 'Shadowverse-Atelier-Android-v1.2.2.apk'
+$apk=Join-Path $dist "Shadowverse-Atelier-Android-v$versionName.apk"
 Run "$tools\apksigner.bat" @('sign','--ks',$SigningKeystore,'--ks-key-alias',$SigningKeyAlias,'--ks-pass',('pass:'+$SigningStorePassword),'--key-pass',('pass:'+$SigningKeyPassword),'--out',$apk,"$build\aligned.apk")
 Run "$tools\apksigner.bat" @('verify','--verbose',$apk)
 $apkName=[IO.Path]::GetFileName($apk)

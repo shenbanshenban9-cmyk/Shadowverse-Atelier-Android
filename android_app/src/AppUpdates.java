@@ -15,13 +15,19 @@ final class AppUpdates {
 
     static final class Release {
         final String version,url,notes;
+        final long size;
+        final String digest;
+        final String[] routes;
         Release(String tag,String v,String file) {
-            this(tag,v,file,"");
+            this(tag,v,file,"",0,"");
         }
-        Release(String tag,String v,String file,String body) {
+        Release(String tag,String v,String file,String body,long bytes,String hash) {
             version=v;
-            notes=UpdateNotes.parse(body);
+            size=bytes;
+            digest=hash;
+            notes=UpdateNotes.parse(ApkDownload.CONFIG.matcher(body).replaceAll(""));
             url="https://github.com/"+REPO+"/releases/download/"+tag+"/"+file;
+            routes=ApkDownload.routes(body,url);
         }
     }
     static final class Result {
@@ -55,22 +61,29 @@ final class AppUpdates {
             return text.isEmpty()?"检查完成，暂无程序或资源更新。":text;
         }
     }
-    static long number(String s) throws IOException {
-        if(!s.matches("[0-9]{1,6}\\.[0-9]{1,6}(?:\\.[0-9]{1,6})?"))throw new IOException("无效版本号");
-        String[] fields=s.split("\\.");
-        return Long.parseLong(fields[0])*1000000000000L+Long.parseLong(fields[1])*1000000L+
-                (fields.length==3?Long.parseLong(fields[2]):0);
+    private static int[] versionParts(String value) throws IOException {
+        if(value==null||!value.matches("[0-9]{1,6}(?:\\.[0-9]{1,6}){1,3}"))throw new IOException("无效版本号");
+        String[] fields=value.split("\\.");
+        int[] parts=new int[4];
+        for(int i=0;i<fields.length;i++)parts[i]=Integer.parseInt(fields[i]);
+        return parts;
+    }
+    static int compareVersions(String first,String second) throws IOException {
+        int[] a=versionParts(first),b=versionParts(second);
+        for(int i=0;i<a.length;i++)if(a[i]!=b[i])return Integer.compare(a[i],b[i]);
+        return 0;
     }
     static Release parse(JSONObject release,String local)throws Exception{
         if(release==null||release.optBoolean("draft")||release.optBoolean("prerelease"))return null;
         String tag=release.getString("tag_name"),v=tag.startsWith("v")?tag.substring(1):tag;
-        if(number(v)<=number(local))return null;
+        if(compareVersions(v,local)<=0)return null;
         String name="Shadowverse-Atelier-Android-v"+v+".apk";
         JSONArray files=release.getJSONArray("assets");
         for(int n=0;n<files.length();n++){
             JSONObject a=files.getJSONObject(n);
             if(name.equals(a.optString("name"))&&"uploaded".equals(a.optString("state"))&&a.optLong("size")>0)
-                return new Release(tag,v,name,release.isNull("body")?"":release.optString("body",""));
+                return new Release(tag,v,name,release.isNull("body")?"":release.optString("body",""),
+                        a.getLong("size"),a.optString("digest",""));
         }
         throw new IOException("未找到对应 APK");
     }

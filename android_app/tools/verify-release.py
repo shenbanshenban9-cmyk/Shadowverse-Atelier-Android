@@ -4,23 +4,24 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
 CERT='2324240b1ee73d2cafc4e370c38fdad879fb8217fae781387b727f46b56e51b7'
 def main():
- p=argparse.ArgumentParser();p.add_argument('--apk',type=Path,default=ROOT.parent/'android-dist/Shadowverse-Atelier-Android-v1.2.2.apk');p.add_argument('--sdk',type=Path,default=Path('D:/AndroidSdk'));p.add_argument('--jdk',default='C:/Program Files/Java/jdk-17');p.add_argument('--json',type=Path);p.add_argument('--certificate',default=CERT);p.add_argument('--skip-source',action='store_true');a=p.parse_args();env=dict(os.environ,JAVA_HOME=a.jdk)
+ p=argparse.ArgumentParser();p.add_argument('--apk',type=Path,default=ROOT.parent/'android-dist/Shadowverse-Atelier-Android-v1.2.2.1.apk');p.add_argument('--sdk',type=Path,default=Path('D:/AndroidSdk'));p.add_argument('--jdk',default='C:/Program Files/Java/jdk-17');p.add_argument('--json',type=Path);p.add_argument('--certificate',default=CERT);p.add_argument('--skip-source',action='store_true');a=p.parse_args();env=dict(os.environ,JAVA_HOME=a.jdk)
  def run(*args):return subprocess.check_output(list(map(str,args)),env=env,text=True,encoding='utf-8',errors='replace',stderr=subprocess.STDOUT)
  temp=tempfile.TemporaryDirectory(prefix='atelier-apk-');cli_apk=Path(temp.name)/'app.apk';shutil.copyfile(a.apk,cli_apk)
  tools=a.sdk/'build-tools/34.0.0'
  signature=run(tools/'apksigner.bat','verify','--verbose','--print-certs',cli_apk)
  cert=re.search(r'certificate SHA-256 digest: ([0-9a-f]+)',signature).group(1);assert cert==a.certificate,'Unexpected update signing certificate'
  manifest=run(tools/'aapt.exe','dump','xmltree',cli_apk,'AndroidManifest.xml');assert 'E: instrumentation ' not in manifest,'Test instrumentation packaged';assert not re.search(r'android:debuggable[^\n]*(?:0xffffffff|true)',manifest),'Debuggable APK'
- badging=run(tools/'aapt.exe','dump','badging',cli_apk);assert "name='com.atelier.android'" in badging and "versionCode='15'" in badging and "versionName='1.2.2'" in badging
+ badging=run(tools/'aapt.exe','dump','badging',cli_apk);assert "name='com.atelier.android'" in badging and "versionCode='16'" in badging and "versionName='1.2.2.1'" in badging
  with zipfile.ZipFile(a.apk) as z:
   names=z.namelist();assert len(names)==len(set(names));assert z.testzip() is None
   banned=[n for n in names if re.search(r'(^|/)(qa-[^/]*|original-card-resources|applied-resources[^/]*|diagnostics|__pycache__)(/|$)',n) or n.lower().endswith(('.keystore','.jks','.p12','.log','.db','.sqlite','.apk','.idsig'))];assert not banned,banned
   assert [n for n in names if re.fullmatch(r'classes\d*\.dex',n)]==['classes.dex']
   assert z.read('assets/legacy-card-index.bin')==(ROOT/'assets/legacy-card-index.tsv.gz').read_bytes()
-  for cls in ['LegacyCardPack','VoiceBankFile','VoiceImport','ResourceTransaction','CardPackage']:
+  assert 'android.permission.REQUEST_INSTALL_PACKAGES' in manifest and 'com.atelier.android.update' in manifest
+  for cls in ['LegacyCardPack','VoiceBankFile','VoiceImport','ResourceTransaction','CardPackage','ApkDownload','UpdateProvider','ApkUpdateDialog']:
    assert ('Lcom/atelier/android/'+cls+';').encode() in z.read('classes.dex'),cls
   dex=z.read('classes.dex');assert b'Lsmoke/' not in dex and b'MaterialRuntimeProbe' not in dex
-  ids=set(re.findall(rb'android-1\.2\.2-[0-9a-f]{12}',dex));assert len(ids)==1,ids;build=ids.pop().decode()
+  ids=set(re.findall(rb'android-1\.2\.2\.1-[0-9a-f]{12}',dex));assert len(ids)==1,ids;build=ids.pop().decode()
   abi=set(n.split('/')[1] for n in names if n.startswith('lib/'));assert abi=={'arm64-v8a','armeabi-v7a','x86','x86_64'}
   for architecture in abi:
    for lib in ('libatelier_voice.so','libatelier_encoder.so','libatelier_wemtool.so','libatelier_leaders.so'):
@@ -47,7 +48,7 @@ def main():
    assert not any(n.lower().endswith(('.exe','.keystore','.jks')) for n in source.namelist())
  if not a.skip_source:
   source=run('pwsh','-NoProfile','-ExecutionPolicy','Bypass','-File',ROOT/'tools/verify-source.ps1','-Root',ROOT).strip();assert source==build,(source,build)
- report={'status':'PASS','sha256':hashlib.sha256(a.apk.read_bytes()).hexdigest(),'build':build,'certificate_sha256':cert,'package':'com.atelier.android','version':'1.2.2','version_code':15,'min_sdk':26,'target_sdk':34,'abis':sorted(abi),'native_libraries':16,'elf_alignment':16384,'instrumentation':False,'debuggable':False,'user_data_in_package':False,'source_fingerprint_checked':not a.skip_source}
+ report={'status':'PASS','sha256':hashlib.sha256(a.apk.read_bytes()).hexdigest(),'build':build,'certificate_sha256':cert,'package':'com.atelier.android','version':'1.2.2.1','version_code':16,'min_sdk':26,'target_sdk':34,'abis':sorted(abi),'native_libraries':16,'elf_alignment':16384,'instrumentation':False,'debuggable':False,'user_data_in_package':False,'source_fingerprint_checked':not a.skip_source}
  if a.apk.resolve()==(ROOT.parent/f"android-dist/Shadowverse-Atelier-Android-v{report['version']}.apk").resolve():
   checksum=a.apk.with_name(f"SHA256-v{report['version']}.txt")
   expected=f"{report['sha256']}  {a.apk.name}"
