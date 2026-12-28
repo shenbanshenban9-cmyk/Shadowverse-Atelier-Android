@@ -61,6 +61,17 @@ def check_upgrade(dist,version,version_code,read_badging):
   raise ValueError(f'Android versionCode must exceed {code} from previous release {name}')
  return name,code
 
+def verify_checksums(apk,channel,digest):
+ expected=f"{digest}  {apk.name}"
+ version=apk.stem.removeprefix('Shadowverse-Atelier-Android-')
+ files=[f'SHA256-{version}.txt']
+ if channel=='release':
+  files.append('SHA256.txt')
+ for name in files:
+  path=apk.with_name(name)
+  if not path.is_file() or path.read_text('utf-8-sig').strip()!=expected:
+   raise ValueError(f"{name} missing or does not match {apk.name}")
+
 def verify_channel(channel,marker,dex):
  # This marker is part of the signed APK. Never infer a production release
  # from a file name or the absence of a test flag on an older build.
@@ -154,6 +165,7 @@ def main():
   assert css.startswith(b':root') and b'<html' not in css and b'.detail footer' in css
   if not a.skip_source:
    assert css==(ROOT/'assets/mobile.css').read_bytes()
+   assert z.read('assets/guide.html')==(ROOT/'assets/guide.html').read_bytes(),'Outdated in-app guide'
   assert b'src="leader_entry.png"' in z.read('assets/home.html')
   cover=z.read('assets/leader_entry.png')
   assert cover.startswith(b'\x89PNG\r\n\x1a\n')
@@ -176,10 +188,7 @@ def main():
  if channel=='cloud-test':report['cloud_test']=True
  if ca:report['workshop_root_sha256']=hashlib.sha256(der).hexdigest()
  if a.apk.resolve()==default.resolve():
-  checksum=a.apk.with_name(default.stem.replace('Shadowverse-Atelier-Android-', 'SHA256-',1)+'.txt')
-  expected=f"{report['sha256']}  {a.apk.name}"
-  if checksum.read_text('utf-8-sig').strip()!=expected:
-   raise ValueError(f"Release checksum does not match {a.apk.name}")
+  verify_checksums(default,channel,report['sha256'])
   report['distribution_checksum_checked']=True
  if a.json:a.json.parent.mkdir(parents=True,exist_ok=True);a.json.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
  print(json.dumps(report,ensure_ascii=False,indent=2))

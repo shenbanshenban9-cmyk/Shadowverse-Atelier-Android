@@ -42,7 +42,7 @@ python -B android_app/tools/verify-release.py --sdk $sdk --jdk $jdk --channel lo
 ## 其他渠道与校验
 
 - 云测使用受信任的 HTTPS 测试地址、`-CloudTest` 和由 64 个小写十六进制字符组成的 `ATELIER_TEST_CODE`。如使用自有测试根证书，`ATELIER_WORKSHOP_CA` 指向仅含一张公开根证书的 PEM 文件。测试码会写入 APK，请勿公开分发云测包。产物在 `android-dist/cloud-test/`，验证时使用 `--channel cloud-test` 并保留构建时的环境。自签名测试包仍需传入 `--certificate $cert`。
-- 正式渠道使用 HTTPS 地址，省略 `-CloudTest` 并清空测试码和测试证书变量。校验器要求原始签名。下方命令仅验证已有的官方 1.3.1 安装包，不会上传文件。请将 APK 和配套的 `SHA256-v1.3.1.txt` 放入 `android-dist/`。
+- 正式渠道使用 HTTPS 地址，省略 `-CloudTest` 并清空测试码和测试证书变量。校验器要求原始签名。下方命令仅验证已有的官方 1.3.1 安装包，不会上传文件。使用默认路径时，请把 APK、`SHA256-v1.3.1.txt` 和 `SHA256.txt` 同时放入 `android-dist/`，两份摘要的内容应相同。仅有官方 APK 时，可按下文指定文件路径校验。
 
 ```powershell
 $env:ATELIER_WORKSHOP_URL = 'https://svatelier.hyw.mom'
@@ -52,7 +52,7 @@ pwsh -File android_app/tools/verify-source.ps1
 python -B android_app/tools/verify-release.py --sdk $sdk --jdk $jdk --channel release
 ```
 
-完整校验会核对版本、证书、渠道、工坊地址和源码指纹。指纹包含文件原始字节和构建地址，请保留仓库中的换行格式。仅有 APK 时，可在校验命令中加 `--apk <文件路径> --offline`，此时跳过工坊配置和源码指纹比对。若 APK 位于默认路径，仍需配套校验文件。
+完整校验会核对版本、证书、渠道、工坊地址和源码指纹。指纹包含文件原始字节和构建地址，请保留仓库中的换行格式。仅有 APK 时，可在校验命令中加 `--apk <文件路径> --offline`，此时跳过工坊配置和源码指纹比对。若 APK 位于默认路径，仍需上述两份校验文件。
 
 ## 回归测试
 

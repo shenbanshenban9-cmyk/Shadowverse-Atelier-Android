@@ -1,7 +1,11 @@
 """Offline Android distribution checks. The fixtures contain no live settings."""
+import hashlib
 import io
+import os
 from pathlib import Path
 import runpy
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock
@@ -92,6 +96,68 @@ class ReleaseGateTest(unittest.TestCase):
                     check(expected, expected.encode(), variants[other])
         with self.assertRaises(ValueError):
             check("release", None, variants["release"])
+
+    def test_release_checksum_alias_must_be_current(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            apk = root / "Shadowverse-Atelier-Android-v1.3.1.apk"
+            digest = "b" * 64
+            line = f"{digest}  {apk.name}\n"
+            versioned = root / "SHA256-v1.3.1.txt"
+            alias = root / "SHA256.txt"
+            versioned.write_text(line, encoding="utf8")
+            check = gate["verify_checksums"]
+            for previous in (None, "previous", line + "extra.apk"):
+                if previous is not None:
+                    alias.write_text(previous, encoding="utf8")
+                with self.assertRaisesRegex(ValueError, "SHA256.txt"):
+                    check(apk, "release", digest)
+            alias.write_text(line, encoding="utf8")
+            check(apk, "release", digest)
+            versioned.write_text("stale", encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "SHA256-v1.3.1.txt"):
+                check(apk, "release", digest)
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required for the build helper")
+    def test_checksum_writer_keeps_channels_and_directories_separate(self):
+        # Load just the helper, never the build, signing, or distribution commands.
+        script = Path(__file__).resolve().parents[1] / "build.ps1"
+        command = r"""
+$ErrorActionPreference='Stop'
+$tokens=$null
+$errors=$null
+$ast=[System.Management.Automation.Language.Parser]::ParseFile($env:TEST_BUILD_SCRIPT,[ref]$tokens,[ref]$errors)
+if($errors){throw 'Invalid build script'}
+$writer=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Write-AtelierApkChecksums'},$false)
+. ([scriptblock]::Create($writer.Extent.Text))
+Write-AtelierApkChecksums $env:TEST_APK $env:TEST_CHANNEL
+"""
+        with tempfile.TemporaryDirectory() as d:
+            dist = Path(d)
+            release = dist / "Shadowverse-Atelier-Android-v1.3.1.apk"
+            alias = dist / "SHA256.txt"
+            alias.write_bytes(b"outdated")
+            for channel, name in (("release", release),
+                                  ("local-test", dist / "Shadowverse-Atelier-Android-v1.3.1-test.apk"),
+                                  ("cloud-test", dist / "cloud-test/Shadowverse-Atelier-Android-v1.3.1-test.apk"),
+                                  ("release", dist / "isolated" / release.name)):
+                with self.subTest(channel=channel, folder=name.parent.name):
+                    name.parent.mkdir(exist_ok=True)
+                    name.write_bytes((channel + name.parent.name).encode())
+                    env = dict(os.environ, TEST_BUILD_SCRIPT=str(script), TEST_APK=str(name),
+                               TEST_CHANNEL=channel)
+                    subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", command],
+                                   cwd=dist, env=env, check=True, timeout=30)
+                    gate["verify_checksums"](name, channel, hashlib.sha256(name.read_bytes()).hexdigest())
+                    gate["verify_checksums"](release, "release", hashlib.sha256(release.read_bytes()).hexdigest())
+            self.assertFalse((dist / "cloud-test/SHA256.txt").exists())
+
+    def test_guide_keeps_workshop_help_and_native_navigation(self):
+        guide = (Path(__file__).resolve().parents[1] / "assets/guide.html").read_text("utf8")
+        for text in ("卡牌创意工坊", "跳过冲突", "增量更新", "自由选装", "待导入", "用户隐私政策",
+                     "境外处理告知", "注销账号", "模组管理器", "Guide.confirm(", "Guide.link('setup')",
+                     'id="hide"', 'src="navigation.js"', 'href="mobile.css"'):
+            self.assertIn(text, guide)
 
 
 if __name__ == "__main__":

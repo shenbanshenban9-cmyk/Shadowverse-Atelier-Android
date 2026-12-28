@@ -14,6 +14,26 @@ function Run($Program,[string[]]$Arguments) {
  & $Program @Arguments
  if($LASTEXITCODE -ne 0){throw "$Program failed with exit code $LASTEXITCODE"}
 }
+function Write-AtelierApkChecksums([string]$ApkPath,[string]$Channel) {
+ $folder=[IO.Path]::GetDirectoryName($ApkPath)
+ $name=[IO.Path]::GetFileName($ApkPath)
+ $version=[IO.Path]::GetFileNameWithoutExtension($name).Substring('Shadowverse-Atelier-Android-'.Length)
+ $hash=(Get-FileHash -LiteralPath $ApkPath -Algorithm SHA256).Hash.ToLowerInvariant()
+ $files=@("SHA256-$version.txt")
+ # The release alias belongs only to the signed APK's own output directory.
+ # Local test APKs may share a folder with the current production release.
+ if($Channel -ceq 'release'){$files+='SHA256.txt'}
+ foreach($filename in $files){
+  $destination=Join-Path $folder $filename
+  $temporary=Join-Path $folder ([IO.Path]::GetRandomFileName())
+  try{
+   [IO.File]::WriteAllText($temporary,"$hash  $name`n",[Text.UTF8Encoding]::new($false))
+   [IO.File]::Move($temporary,$destination,$true)
+  }finally{
+   if([IO.File]::Exists($temporary)){[IO.File]::Delete($temporary)}
+  }
+ }
+}
 $root=$PSScriptRoot
 $workshop=$env:ATELIER_WORKSHOP_URL
 if(!$workshop){$workshop='http://127.0.0.1:18790'}
@@ -177,10 +197,7 @@ Run "$tools\zipalign.exe" @('-f','4',"$build\unsigned.apk","$build\aligned.apk")
 $apk=Join-Path $dist "Shadowverse-Atelier-Android-v$versionName$distSuffix.apk"
 Run "$tools\apksigner.bat" @('sign','--ks',$SigningKeystore,'--ks-key-alias',$SigningKeyAlias,'--ks-pass',('pass:'+$SigningStorePassword),'--key-pass',('pass:'+$SigningKeyPassword),'--out',$apk,"$build\aligned.apk")
 Run "$tools\apksigner.bat" @('verify','--verbose',$apk)
-$apkName=[IO.Path]::GetFileName($apk)
-$version=[IO.Path]::GetFileNameWithoutExtension($apk).Substring('Shadowverse-Atelier-Android-'.Length)
-$checksum=(Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
-[IO.File]::WriteAllText((Join-Path $dist "SHA256-$version.txt"),"$checksum  $apkName`n",[Text.UTF8Encoding]::new($false))
+Write-AtelierApkChecksums $apk $channel
 Get-Item -LiteralPath $apk | Select-Object FullName,Length
 
 
