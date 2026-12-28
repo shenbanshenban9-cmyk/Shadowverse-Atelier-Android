@@ -107,9 +107,10 @@ final class ModLibrary {
                 JSONObject pack=new PausedMods(channel,key,id).read(key);
                 info.put("name",pack.getString("label")).put("time",pack.getLong("time"))
                     .put("tags",pack.getJSONObject("item").getJSONArray("tags"));
+                if(pack.optBoolean("detached"))info.put("detached",true);
                 if(bytes(new File(dir,"cover.png"))>0)
                     info.put("cover","https://atelier.invalid/mod-version/"+key+"/"+id);
-                if(id.equals(previous))available=id;
+                if(id.equals(previous)&&!pack.optBoolean("detached"))available=id;
             }catch(Exception bad){
                 info.put("name","存档异常").put("damaged",true).put("time",0).put("tags",new JSONArray());
             }

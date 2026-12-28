@@ -101,9 +101,14 @@ public final class CustomFoilDeviceTest {
         SerializedAssets file = base.files.get(base.materialFile);
         if (index > 0) {
             String path = file.externals.get(index - 1);
-            if (changed.files.containsKey(path.substring(path.lastIndexOf('/') + 1))) {
+            if (changed.pointsToFace(path.substring(path.lastIndexOf('/') + 1), before.get("m_PathID").number())) {
                 if (!Arrays.equals(UnityTree.write(before), UnityTree.write(after)))
                     throw new AssertionError(target + " detached shared artwork");
+                if (!MaterialResources.followsFace(model, changed))
+                    throw new AssertionError(target + " missed a shared main texture");
+                after.get("m_PathID").number(0);
+                if (MaterialResources.followsFace(model, changed))
+                    throw new AssertionError(target + " accepted an absent main texture");
                 return;
             }
         }

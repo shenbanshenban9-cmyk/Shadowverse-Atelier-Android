@@ -20,7 +20,56 @@ public final class WorkshopFoilSyncTest {
         return new JSONObject().put("workshop",true).put("count",1).put("workshopReceipt",receipt);
     }
 
+    private static void printings(String prefix){
+        String original=prefix+"00",evolved=prefix+"01",alt=prefix+"02",after=prefix+"03";
+        String split=prefix+"04",embedded=prefix+"06";
+        Set<String> paths=new HashSet<>();
+        for(String id:Arrays.asList(original,evolved,alt,after)){
+            paths.add(CardArtTargets.FACE+id);
+            paths.add("Card/Header/log_"+id);
+        }
+        paths.add(CardArtTargets.FACE+split+"_back");
+        paths.add(CardArtTargets.FACE+split+"_front");
+        paths.add("Card/Materials/"+embedded+"_M");
+        Map<String,CardArtTargets.Target> faces=CardArtTargets.collect(original,evolved,true,
+            Arrays.asList(alt,split,embedded),paths);
+        check(faces.size()==6&&faces.get(after).label.equals("异画 1 · 进化后"));
+        check(faces.get(evolved).label.equals("原画 · 进化后"));
+        check(CardArtTargets.peers(faces,paths,original).equals(Collections.singletonList(faces.get(alt))));
+        check(CardArtTargets.peers(faces,paths,evolved).equals(Collections.singletonList(faces.get(after))));
+        check(CardArtTargets.peers(faces,paths,after).equals(Collections.singletonList(faces.get(evolved))));
+        check(CardArtTargets.peers(faces,paths,split).isEmpty());
+        check(CardArtTargets.peers(faces,paths,embedded).isEmpty());
+        check(CardArtTargets.peers(faces,paths,prefix+"10").isEmpty());
+        paths.remove(CardArtTargets.FACE+after);
+        check(CardArtTargets.peers(faces,paths,evolved).isEmpty());
+        Map<String,CardArtTargets.Target> spell=CardArtTargets.collect(original,evolved,false,
+            Collections.singleton(alt),paths);
+        check(spell.size()==2&&!spell.containsKey(evolved)&&!spell.containsKey(after));
+    }
+
+    private static void crossPrefix(long owner,JSONObject active)throws Exception{
+        String base="110641200",evo="110641201",alt="987654302",after="987654303";
+        Set<String> paths=new HashSet<>();
+        for(String art:Arrays.asList(base,evo,alt,after)){
+            paths.add(CardArtTargets.FACE+art);
+            paths.add("Card/Header/log_"+art);
+        }
+        Set<String> prints=CardArtTargets.collect(base,evo,true,Collections.singleton(alt),paths).keySet();
+        Map<String,Long> one=Collections.singletonMap(FACE,owner);
+        // Only the base is in the package. An unselected alternate shares its foil.
+        check(WorkshopFoilSync.targets(one,active,art->art.equals(alt)||art.equals(base)?HD:art,
+            id->prints).isEmpty());
+        check(WorkshopFoilSync.targets(one,active,art->art.equals(base)?HD:art,id->prints).size()==2);
+        Set<String> owned=CardArtTargets.resources(prints,art->"Card/Materials/"+(Long.parseLong(art)+10)+"_M");
+        check(owned.contains(CardArtTargets.FACE+after)&&owned.contains("Card/Header/log_"+after));
+        check(owned.contains("Card/Materials/987654313_M")&&owned.contains("Card/MaterialsLow/987654313_M"));
+        check(!owned.contains(CardArtTargets.FACE+"987654305")&&!owned.contains("Card/Materials/987654315_M"));
+    }
+
     public static void main(String[] args)throws Exception{
+        printings("1047412");
+        printings("1087411");
         long owner=Long.parseLong(CARD);
         Map<String,Long> incoming=new LinkedHashMap<>();
         incoming.put(FACE,owner);
@@ -28,16 +77,18 @@ public final class WorkshopFoilSyncTest {
         incoming.put("Card/Header/log_110641200",owner);
         JSONObject active=new JSONObject().put(HD,new JSONObject().put("owner",CARD))
                 .put(LOW,new JSONObject().put("owner",CARD));
+        crossPrefix(owner,active);
+        java.util.function.Function<Long,Collection<String>> prints=id->Collections.singleton("110641200");
         Map<String,String> targets=WorkshopFoilSync.targets(incoming,active,art->{
             check("110641200".equals(art));return HD;
-        });
+        },prints);
         check(targets.size()==2&&FACE.equals(targets.get(HD))&&FACE.equals(targets.get(LOW)));
         check(!incoming.containsKey(HD)&&!incoming.containsKey(LOW));
         incoming.put(HD,owner);
         incoming.put(LOW,owner);
-        check(WorkshopFoilSync.targets(incoming,active,art->HD).isEmpty());
-        check(WorkshopFoilSync.targets(Collections.singletonMap(FACE,owner+1),active,art->HD).isEmpty());
-        check(WorkshopFoilSync.targets(Collections.singletonMap(FACE,owner),new JSONObject(),art->HD).isEmpty());
+        check(WorkshopFoilSync.targets(incoming,active,art->HD,prints).isEmpty());
+        check(WorkshopFoilSync.targets(Collections.singletonMap(FACE,owner+1),active,art->HD,prints).isEmpty());
+        check(WorkshopFoilSync.targets(Collections.singletonMap(FACE,owner),new JSONObject(),art->HD,prints).isEmpty());
 
         File root=Files.createTempDirectory("workshop-foil-").toFile();
         try{
@@ -50,6 +101,6 @@ public final class WorkshopFoilSyncTest {
             WorkshopInstall.forget(root,0);
             Files.delete(root.toPath());
         }
-        System.out.println("PASS Android face-only update targets, explicit effects, local owners and ledger");
+        System.out.println("PASS Android cross-prefix printings, shared material protection, explicit effects and ledger");
     }
 }

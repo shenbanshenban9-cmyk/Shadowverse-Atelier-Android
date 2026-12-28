@@ -160,6 +160,11 @@ function showRules(slot,style){
  if(!ruleDialog.open)ruleDialog.showModal();
 }
 const gallery=document.querySelector('#slots'),paired=new Set();
+const artHint=document.createElement('p');artHint.className='inline-status';artHint.hidden=true;
+document.querySelector('#editorTitle').after(artHint);
+const syncCurrent=document.createElement('button');syncCurrent.type='button';syncCurrent.hidden=true;
+syncCurrent.textContent='同步当前卡图到其他画版';
+modal.querySelector('.dialog-actions').prepend(syncCurrent);
 for(const s of d.slots.filter(x=>x.kind===0&&!x.layer)){
  const banner=d.slots.find(x=>x.kind===1&&x.art===s.art),style=d.styles?.[s.art]||{};
  const unit=document.createElement('article'),stack=document.createElement('div'),open=document.createElement('button');
@@ -187,6 +192,10 @@ function maskFrom(frame){
 let editorToken=0;
 async function openFace(slot){
  const token=++editorToken;document.querySelector('#editorTitle').textContent=slot.label.replace(' · 卡面','');
+ artHint.hidden=!slot.syncAvailable;
+ artHint.textContent=slot.syncAvailable?'默认只更换当前画版。裁剪时可勾选同步其他'+(d.follower?(slot.state?'进化后':'进化前'):'')+'卡图，横幅需单独调整。':'';
+ syncCurrent.hidden=!slot.syncAvailable;
+ syncCurrent.onclick=slot.syncAvailable?()=>Atelier.syncCurrentArt(String(d.id),String(slot.art)):null;
  document.querySelector('#originalArt').src=picture(slot.path,true);document.querySelector('#currentArt').src=picture(slot.path);
  document.querySelector('#chooseArt').onclick=()=>Atelier.chooseImage(slot.path);
  const panel=document.querySelector('.field-panel'),states=document.querySelector('.field-states'),status=document.querySelector('#fieldStatus');states.replaceChildren();status.textContent='';

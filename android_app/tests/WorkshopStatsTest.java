@@ -22,6 +22,9 @@ public final class WorkshopStatsTest {
             String body=new String(exchange.getRequestBody().readAllBytes(),StandardCharsets.UTF_8);
             calls.add(exchange.getRequestMethod()+" "+exchange.getRequestURI()+" "+body);
             String reply="{\"items\":[{\"downloads\":9,\"hearts\":2,\"hearted\":true,\"authorId\":\""+id+"\"}]}";
+            String query=exchange.getRequestURI().getQuery();
+            if(query!=null&&query.contains("&following=1")&&!query.contains("q=unsupported"))
+                reply="{\"following\":"+(query.contains("q=disabled")?"false":query.contains("q=invalid")?"\"true\"":"true")+","+reply.substring(1);
             if(exchange.getRequestURI().getPath().endsWith("/heart"))
                 reply=body.equals("{\"hearted\":true}")?"{\"hearted\":true,\"hearts\":2}":"{\"hearted\":false,\"hearts\":1}";
             byte[] data=reply.getBytes(StandardCharsets.UTF_8);
@@ -41,7 +44,20 @@ public final class WorkshopStatsTest {
                 require(reply.getJSONArray("items").getJSONObject(0).getString("authorId").equals(id));
                 require(calls.remove(0).equals((filtered?"POST /v1/mods/query":"GET /v1/mods")+"?page=2&authorId="+id+" "+
                     (filtered?"{\"cardIds\":[\"10001110\"]}":"")));
+                String method=filtered?"POST /v1/mods/query":"GET /v1/mods";
+                String[] filter=filtered?new String[]{"10001110"}:null;
+                String payload=filtered?"{\"cardIds\":[\"10001110\"]}":"";
+                reply=api.listPage("android","cn","",2,false,filter,"","published","desc","mod",false,null,"","1",true);
+                require(reply.getBoolean("following")&&reply.getJSONArray("items").length()==1);
+                require(calls.remove(0).equals(method+"?page=2&platform=android&server=cn&sort=published&order=desc&kind=mod&following=1&tiles=1 "+payload));
+                for(String q:new String[]{"unsupported","disabled","invalid"}){
+                    denied(()->api.listPage("","",q,2,false,filter,"","","","",false,null,"","",true));
+                    require(calls.remove(0).equals(method+"?page=2&q="+q+"&following=1 "+payload));
+                }
             }
+            denied(()->api.listPage("","","",1,true,null,"","","","",false,null,"","",true));
+            denied(()->api.listPage("","","",1,false,null,"","","","",true,null,"","",true));
+            denied(()->api.listPage("","","",1,false,null,"","","","",false,null,id,"",true));
             for(String bad:new String[]{id+"&mine=1",id.toUpperCase(),id.substring(1)})
                 denied(()->api.list("","","",1,false,null,"","","","",false,null,bad));
             denied(()->api.list("","","",1,true,null,"","","","",false,null,id));

@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.util.concurrent.atomic.*;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import static com.atelier.android.WorkshopHttpTest.*;
 
@@ -21,6 +22,8 @@ public final class WorkshopAccountTest {
     private static JSONObject login()throws Exception{return op("login").put("username","test").put("password","secret pass");}
     private static JSONObject deletion()throws Exception{return op("deleteAccount").put("password","secret pass").put("confirm",true);}
     private static JSONObject profile(String id)throws Exception{return op("profile").put("authorId",id);}
+    private static JSONObject follow(String id,Object state)throws Exception{return op("follow").put("authorId",id).put("state",state);}
+    private static JSONObject relations(String kind,Object page)throws Exception{return op("relations").put("kind",kind).put("page",page);}
     private static JSONObject save(String name,String signature,String avatar)throws Exception{
         return op("saveProfile").put("nickname",name).put("signature",signature).put("avatar",avatar);
     }
@@ -77,6 +80,8 @@ public final class WorkshopAccountTest {
             denied(()->api.account(op("claim")));
             expired(()->api.account(profile("")));
             expired(()->api.account(save("小蓝","","")));
+            expired(()->api.account(follow("a".repeat(32),"1")));
+            expired(()->api.account(relations("followers","1")));
             denied(()->api.account(op("../status")));
             denied(()->api.account(login().put("device",DEVICE)));
             denied(()->api.account(login().put("password",9)));
@@ -201,6 +206,73 @@ public final class WorkshopAccountTest {
             require(!api.account(profile(id)).getJSONObject("profile").getBoolean("own"));
             denied(()->api.account(profile("")));
             denied(()->api.account(profile("b".repeat(32))));
+            start=calls.get();
+            for(Object bad:new Object[]{"true","2","",1,true})denied(()->api.account(follow(id,bad)));
+            for(String bad:new String[]{"",id.toUpperCase(),id+"?"})denied(()->api.account(follow(bad,"1")));
+            for(Object bad:new Object[]{"","0","-1","01","1.0","10000000",1,true})
+                denied(()->api.account(relations("followers",bad)));
+            denied(()->api.account(relations("other","1")));
+            denied(()->api.account(relations("following","1").put("authorId",id)));
+            denied(()->api.account(follow(id,"1").put("device",DEVICE)));
+            require(start==calls.get());
+            // A legacy profile can be displayed, but cannot confirm a successful follow.
+            denied(()->api.account(follow(id,"1")));
+            info.put("following",2).put("followers",1).put("canFollow",true);
+            reply.set(envelope.toString());
+            denied(()->api.account(profile(id)));
+            for(boolean state:new boolean[]{true,false}){
+                String value=state?"1":"0";
+                info.put("isFollowing",state);
+                reply.set(envelope.toString());
+                JSONObject author=api.account(follow(id,value)).getJSONObject("profile");
+                require(route.get().equals("POST /v1/mods/account/follow")&&auth.get().equals("Bearer "+ONE));
+                JSONObject request=new JSONObject(body.get());
+                require(request.length()==2&&value.equals(request.get("state"))&&request.getString("authorId").equals(id));
+                require(author.length()==12&&author.getBoolean("isFollowing")==state&&author.getBoolean("canFollow"));
+                require(!author.has("email")&&author.getInt("followers")==1&&author.getInt("following")==2);
+                require(api.account(profile(id)).getJSONObject("profile").getBoolean("isFollowing")==state);
+                denied(()->api.account(follow(id,state?"0":"1")));
+                denied(()->api.account(follow("b".repeat(32),value)));
+            }
+            info.put("own",true).put("canFollow",false);
+            reply.set(envelope.toString());
+            require(!api.account(save(name,"","")).getJSONObject("profile").getBoolean("canFollow"));
+            denied(()->api.account(follow(id,"0")));
+            info.put("own",false).put("canFollow",true);
+            for(String key:new String[]{"following","followers","canFollow","isFollowing"}){
+                Object original=info.get(key);
+                info.put(key,"0");reply.set(envelope.toString());
+                denied(()->api.account(profile(id)));
+                info.put(key,original);
+            }
+            JSONArray rows=new JSONArray();
+            for(int i=0;i<12;i++)rows.put(new JSONObject().put("authorId",String.format("%032x",i))
+                .put("nickname",name).put("signature",signature).put("avatar",avatar)
+                .put("isFollowing",true).put("email",email).put("session",TWO));
+            JSONObject list=new JSONObject().put("items",rows).put("total",24).put("page",2).put("pageSize",12).put("session",TWO);
+            reply.set(list.toString());
+            for(String kind:new String[]{"following","followers"}){
+                clean=api.account(relations(kind,"2"));
+                require(route.get().equals("POST /v1/mods/account/relations")&&auth.get().equals("Bearer "+ONE));
+                JSONObject request=new JSONObject(body.get());
+                require(request.length()==2&&kind.equals(request.getString("kind"))&&"2".equals(request.get("page")));
+                require(clean.length()==4&&clean.getJSONArray("items").length()==12&&clean.getInt("total")==24);
+                JSONObject first=clean.getJSONArray("items").getJSONObject(0);
+                require(first.length()==5&&first.getBoolean("isFollowing")&&first.getString("avatar").equals(avatar));
+                require(!clean.toString().contains(email)&&!clean.toString().contains(TWO));
+            }
+            denied(()->api.account(relations("following","1")));
+            reply.set(list.put("pageSize",13).toString());
+            denied(()->api.account(relations("following","2")));
+            rows.getJSONObject(0).put("isFollowing",1);
+            reply.set(list.put("pageSize",12).toString());
+            denied(()->api.account(relations("followers","2")));
+            list.put("items",new JSONArray()).put("total",0).put("page",9999999);
+            reply.set(list.toString());
+            require(api.account(relations("followers","9999999")).getJSONArray("items").length()==0);
+            reply.set(list.put("extra","x".repeat(1024*1024)).toString());
+            denied(()->api.account(relations("following","9999999")));
+            require(ONE.equals(session.current()));
             for(Object bad:new Object[]{-1,1.5,"2",false}){
                 info.put("works",bad);reply.set(envelope.toString());
                 denied(()->api.account(profile(id)));

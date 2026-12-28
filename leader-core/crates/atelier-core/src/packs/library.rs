@@ -259,6 +259,33 @@ fn save_paused(ctx: &AtelierContext, key: &str, title: &str, automatic: bool) ->
     Ok(version)
 }
 
+// A paused ZIP contains the old game's binary resources. Never bypass resume's
+// baseline checks. Keep the snapshot in history so a fresh import can proceed.
+fn archive_paused(ctx: &AtelierContext, key: &str, req: &Value) -> Result<Value> {
+    ensure!(ctx.persistent.is_some(), "请先连接游戏");
+    ensure!(req["server"] == json!(ctx.server), "当前区服已变化，请刷新");
+    let source = suspended::location(ctx, key)?;
+    let fingerprint = crate::transaction::fingerprint(&source)?;
+    let row = info(ctx, key, &source)?;
+    ensure!(req["modified"] == row["modified"], "停用记录已变化，请刷新");
+    let active = ctx.cards.iter().any(|c| c.id.to_string() == key)
+        && installed(ctx, Some(key))?.contains_key(key);
+    let version = save_paused(ctx, key, "归档 · 停用版本", false)?;
+    ensure!(
+        crate::transaction::fingerprint(&source)? == fingerprint,
+        "停用记录已变化，已保留原文件，请刷新"
+    );
+    // A newer active mod owns the ledger when both appear in the manager.
+    if !active {
+        let scratch = tempfile::tempdir_in(&ctx.data_dir)?;
+        let mut tx = Transaction::new(scratch.path());
+        workshop_install::forget(ctx, &mut tx, &BTreeSet::from([key.to_owned()]))?;
+        tx.commit(|_| {})?;
+    }
+    fs::remove_file(source).context("已保存到卡牌版本，停用记录清理失败，请刷新")?;
+    Ok(json!({"ok":true,"id":version}))
+}
+
 // Called under the profile operation lock after staging succeeded. The restore
 // pointer changes in the same transaction as game files and the workshop ledger.
 pub(crate) fn capture_before(
@@ -319,6 +346,9 @@ pub fn request(ctx: &mut AtelierContext, req: &Value) -> Result<Value> {
     directory(ctx, key)?;
     if action == "versions" {
         return versions(ctx, key);
+    }
+    if action == "archive-paused" {
+        return archive_paused(ctx, key, req);
     }
     if action == "save" {
         let title = req["name"].as_str().unwrap_or("").trim();

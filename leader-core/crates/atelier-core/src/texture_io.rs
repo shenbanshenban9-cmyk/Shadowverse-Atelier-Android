@@ -199,7 +199,7 @@ pub(crate) fn writable(format: TextureFormat) -> TextureFormat {
     }
 }
 
-fn named(bundle: &BundleArchive, name: &str) -> Result<(usize, TextureRef)> {
+pub(crate) fn named(bundle: &BundleArchive, name: &str) -> Result<(usize, TextureRef)> {
     let mut found = None;
     for (index, entry) in bundle
         .files
@@ -479,7 +479,7 @@ pub(crate) fn import_texture_image(
 
 // Card faces use the entire UV rectangle. The editor displays this rectangle
 // at 53:64 while Unity stores it in a square. Do not crop or add side bars.
-fn card_face_layout(name: &str, source: (u32, u32), target: (u32, u32)) -> bool {
+fn card_face_layout(name: &str, source: (u32, u32), target: (u32, u32), portable: bool) -> bool {
     let id = name.strip_prefix(TEXTURES).or_else(|| {
         name.strip_prefix(MATERIALS).and_then(|s| s.strip_suffix("_M"))
     });
@@ -488,7 +488,13 @@ fn card_face_layout(name: &str, source: (u32, u32), target: (u32, u32)) -> bool 
     }
     let display = |size| matches!(size, (424, 512) | (848, 1024) | (1696, 2048));
     let storage = |(w, h)| w == h && matches!(h, 512 | 1024 | 2048);
+    // A MOD made over an older 3:4 replacement can retain the replacement's
+    // native dimensions. Only the portable face PNG describes the whole UV
+    // rectangle. Manual crops, layered textures and materials stay strict.
+    let legacy = portable && name.starts_with(TEXTURES)
+        && source.0 >= 384 && u64::from(source.0) * 4 == u64::from(source.1) * 3;
     (display(source) && storage(target)) || (storage(source) && display(target))
+        || (legacy && (display(target) || storage(target)))
 }
 
 fn fit_texture(
@@ -505,7 +511,7 @@ fn fit_texture(
     let x = u64::from(w) * u64::from(height);
     let y = u64::from(h) * u64::from(width);
     ensure!(
-        card_face_layout(name, (w, h), (width, height))
+        card_face_layout(name, (w, h), (width, height), portable)
             || (portable && x.abs_diff(y).saturating_mul(100) <= x.max(y)),
         "裁切尺寸不匹配（{name}）：图片 {w}×{h}，游戏贴图 {width}×{height}。请按目标比例重新裁切。"
     );
@@ -616,7 +622,7 @@ mod face_layout_tests {
         for name in [format!("{TEXTURES}109311100"), format!("{MATERIALS}109311101_M")] {
             for size in [512, 1024, 2048] {
                 for src in [(424, 512), (848, 1024), (1696, 2048)] {
-                    assert!(card_face_layout(&name, src, (size, size)));
+                    assert!(card_face_layout(&name, src, (size, size), false));
                 }
             }
             assert!(fit_texture(RgbaImage::new(700, 1024), (1024, 1024), true, &name).is_err());
@@ -628,5 +634,21 @@ mod face_layout_tests {
                 assert!(fit_texture(RgbaImage::new(848, 1024), (1024, 1024), portable, name).is_err());
             }
         }
+    }
+
+    #[test]
+    fn legacy_portrait_import_only_applies_to_portable_full_faces() {
+        let name = format!("{TEXTURES}104741200");
+        let source = (1773, 2364);
+        for target in [(1024, 1024), (848, 1024)] {
+            assert!(card_face_layout(&name, source, target, true));
+            assert!(!card_face_layout(&name, source, target, false));
+            for other in [format!("{MATERIALS}104741210_M"), format!("{name}_front"),
+                          "Card/Header/log_104741200".into()] {
+                assert!(!card_face_layout(&other, source, target, true));
+            }
+        }
+        assert!(!card_face_layout(&name, source, (512, 128), true));
+        assert!(!card_face_layout(&name, (3, 4), (1024, 1024), true));
     }
 }

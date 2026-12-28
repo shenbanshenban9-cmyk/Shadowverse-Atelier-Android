@@ -117,6 +117,15 @@ final class TextureBundle extends BundleArchive {
         return argb;
     }
     byte[] pixels(){return genericTree==null?files.get(stream):genericPixels;}
+    boolean pointsToFace(String cab,long path)throws IOException{
+        if(path==0||!files.containsKey(cab)||(flags.get(cab)&4)==0)return false;
+        if(genericEntry!=null)return cab.equals(genericName)&&genericEntry.id==path;
+        if(files.get(cab)!=serialized)return false;
+        SerializedAssets source=new SerializedAssets(serialized);
+        for(SerializedAssets.Entry item:source.objects)
+            if(item.type==28&&item.id==path)return diagnosticTexture.equals(source.tree(item).get("m_Name").text);
+        return false;
+    }
     byte[] replace(byte[] rgba)throws IOException{
         if(rgba.length!=width*height*4)throw new IOException("图像尺寸不符");
         return packPixels(rgba,width,height,4,1);

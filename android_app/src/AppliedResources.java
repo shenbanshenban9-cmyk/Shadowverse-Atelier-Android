@@ -39,6 +39,22 @@ final class AppliedResources {
         private final List<JSONObject> previous=new ArrayList<>();
         private final byte[] buffer=new byte[65536];
         private Batch(){}
+        // Called only after a verified game write and durable version snapshot.
+        // Remove detached entries in the same commit as the replacing blobs.
+        void retire(JSONArray archived)throws Exception{
+            for(int i=0;i<archived.length();i++){
+                JSONObject saved=archived.getJSONObject(i);
+                if(!saved.optBoolean("detached"))continue;
+                if(data==null)data=index();
+                String name=saved.getString("name");
+                JSONObject active=data.optJSONObject(name);
+                if(active==null)continue;
+                for(String k:new String[]{"owner","seed","sha256","gameHash"})
+                    if(!saved.optString(k,"").equals(active.optString(k,"")))
+                        throw new IOException("模组记录已变化，未清除当前修改："+name);
+                previous.add(active);data.remove(name);
+            }
+        }
         JSONObject record(String name,long seed,long owner,InputStream input,String gameHash)throws Exception{
             try(InputStream in=input){
                 if(data==null)data=index();
@@ -92,7 +108,7 @@ final class AppliedResources {
                 if(id>0)out.append(names.getOrDefault(id,"卡牌")).append(" · ").append(id);
                 else out.append("场地 ").append(-1000000000L-id);
             }
-            return out.append("\n请核对卡面、语音或场地，必要时重新导入适配当前版本的模组。这些资源不会自动覆盖。").toString();
+            return out.append("\n请核对卡面、语音或场地。停用、卸载或覆盖失效卡牌时，会保留新原件，旧修改可在「卡牌版本」中导出。").toString();
         }
     }
     // Reclaim immutable paused blobs in one index update. Keep the source alive until

@@ -5,6 +5,18 @@ import java.util.regex.*;
 
 /** Transplants Android-native material state, dependencies and premium animation textures together. */
 final class MaterialResources {
+    // An external reference follows the edited card only when *both* the archive
+    // and the referenced Texture2D match. Some material archives also contain masks.
+    static boolean followsFace(FoilPreview model,TextureBundle face)throws IOException{
+        if(face==null)return false;
+        UnityTree.Value main=model.slots.get("_MainTex").get("m_Texture");
+        int index=(int)main.get("m_FileID").number();
+        List<String> refs=model.files.get(model.materialFile).externals;
+        if(index<=0||index>refs.size())return false;
+        String name=refs.get(index-1);
+        String cab=name.substring(name.lastIndexOf('/')+1);
+        return !model.bundle.files.containsKey(cab)&&face.pointsToFace(cab,main.get("m_PathID").number());
+    }
     static boolean hasEffect(byte[] encrypted,byte[] key,long seed)throws Exception{
         byte[] raw=encrypted.clone();TextureBundle.crypt(raw,key,seed);BundleArchive bundle=new BundleArchive(raw);
         for(String name:bundle.files.keySet())if((bundle.flags.get(name)&4)!=0){SerializedAssets file=new SerializedAssets(bundle.files.get(name));for(SerializedAssets.Entry entry:file.objects)if(entry.type==21){UnityTree.Value tree=file.tree(entry),props=tree.get("m_SavedProperties");for(UnityTree.Value pair:props.get("m_TexEnvs").array().children){String slot=pair.get("first").text;if(!slot.equals("_MainTex")&&!slot.equals("_MaskTex")&&pair.get("second").get("m_Texture").get("m_PathID").number()!=0)return true;}}}
@@ -45,7 +57,7 @@ final class MaterialResources {
             String file=index==0?targetFile:dst.externals.get(index-1);
             file=file.substring(file.lastIndexOf('/')+1);
             if(targetBundle.files.containsKey(file))localMain=file;
-            else if(custom&&!main.files.containsKey(file)){
+            else if(custom&&!main.pointsToFace(file,path)){
                 // Some alternate foils load a different CAB from their normal face.
                 // Only a user replacement should override that separate artwork.
                 dst=FoilRecipe.embedTexture(dst,main,"AtelierMain_"+targetId);

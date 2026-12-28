@@ -200,8 +200,21 @@ final class WorkshopHttp {
     }
     String list(String platform,String region,String term,int page,boolean mine,String[] cardIds,String scope,
                 String sort,String order,String kind,boolean favorites,JSONArray workIds,String authorId,String tiles)throws Exception{
+        return listRaw(platform,region,term,page,mine,cardIds,scope,sort,order,kind,favorites,workIds,authorId,tiles,false);
+    }
+    JSONObject listPage(String platform,String region,String term,int page,boolean mine,String[] cardIds,String scope,
+                String sort,String order,String kind,boolean favorites,JSONArray workIds,String authorId,String tiles,boolean following)throws Exception{
+        JSONObject result=new JSONObject(listRaw(platform,region,term,page,mine,cardIds,scope,sort,order,kind,favorites,workIds,authorId,tiles,following));
+        // Older servers can ignore the filter and return the whole workshop.
+        if(following&&!Boolean.TRUE.equals(result.opt("following")))
+            throw new IOException("当前服务暂不支持查看已关注作者的作品，请等待服务端升级");
+        return result;
+    }
+    private String listRaw(String platform,String region,String term,int page,boolean mine,String[] cardIds,String scope,
+                String sort,String order,String kind,boolean favorites,JSONArray workIds,String authorId,String tiles,boolean following)throws Exception{
         if(!platform.matches("pc|android|")||!region.matches("cn|global|")||!kind.matches("mod|bundle|")
             ||page<1||term.length()>256||mine&&favorites
+            ||following&&(mine||favorites||!authorId.isEmpty())
             ||!authorId.isEmpty()&&(mine||!authorId.matches("[0-9a-f]{32}"))
             ||!scope.isEmpty()&&(!mine||!("queue".equals(scope)||"published".equals(scope))))
             throw new IOException("筛选条件无效");
@@ -215,6 +228,7 @@ final class WorkshopHttp {
         }
         if(!kind.isEmpty())query+="&kind="+kind;
         if(favorites)query+="&favorites=1";
+        if(following)query+="&following=1";
         if(!authorId.isEmpty())query+="&authorId="+authorId;
         if(!tiles.isEmpty()){
             if(!tiles.matches("1(?:[.][a-f0-9]{64}){0,24}"))throw new IOException("缩略图缓存标识无效");
@@ -254,7 +268,7 @@ final class WorkshopHttp {
             if(body.length>4096)c.setFixedLengthStreamingMode(body.length);
             try(OutputStream stream=c.getOutputStream()){stream.write(body);}
             if(path.startsWith("/account/")){
-                int limit=64*1024;
+                int limit=path.equals("/account/relations")?1024*1024:64*1024;
                 return new String(bytes(response(c,limit,bearer),limit),"UTF-8");
             }
             return json(c,bearer);
@@ -292,22 +306,54 @@ final class WorkshopHttp {
         if(jpeg.length<3||jpeg[0]!=(byte)0xff||jpeg[1]!=(byte)0xd8||jpeg[2]!=(byte)0xff)
             throw new IOException("头像格式无效");
     }
-    private static JSONObject profileReply(JSONObject reply,String requested)throws Exception{
+    private static long countField(JSONObject object,String key)throws IOException{
+        Object value=object.opt(key);
+        if(!(value instanceof Integer||value instanceof Long)||((Number)value).longValue()<0)
+            throw new IOException("作者统计数据无效");
+        return ((Number)value).longValue();
+    }
+    private static boolean flagField(JSONObject object,String key)throws IOException{
+        Object value=object.opt(key);
+        if(!(value instanceof Boolean))throw new IOException("关注状态无效");
+        return (Boolean)value;
+    }
+    private static JSONObject publicAuthor(JSONObject profile)throws Exception{
+        String id=accountField(profile,"authorId");
+        if(!id.matches("[0-9a-f]{32}"))throw new IOException("作者编号无效");
+        validateProfile(profile,64);
+        JSONObject result=new JSONObject().put("authorId",id);
+        for(String key:new String[]{"nickname","signature","avatar"})result.put(key,profile.getString(key));
+        return result;
+    }
+    private static JSONObject relationsReply(JSONObject reply,int requested)throws Exception{
+        JSONArray rows=reply.optJSONArray("items"),items=new JSONArray();
+        long total=countField(reply,"total");
+        if(countField(reply,"page")!=requested||countField(reply,"pageSize")!=12||rows==null
+                ||rows.length()>12||rows.length()>Math.max(0,total-(requested-1)*12L))
+            throw new IOException("关注或粉丝列表分页无效");
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i);
+            if(row==null)throw new IOException("关注或粉丝列表无效");
+            items.put(publicAuthor(row).put("isFollowing",flagField(row,"isFollowing")));
+        }
+        return new JSONObject().put("items",items).put("total",total).put("page",requested).put("pageSize",12);
+    }
+    private static JSONObject profileReply(JSONObject reply,String requested,String followState)throws Exception{
         JSONObject profile=reply.optJSONObject("profile");
         if(profile==null)throw new IOException("作者资料无效");
         String id=accountField(profile,"authorId");
         Object own=profile.opt("own");
         boolean matches=requested.isEmpty()?Boolean.TRUE.equals(own):requested.equals(id);
-        if(!id.matches("[0-9a-f]{32}")||!(own instanceof Boolean)||!matches)
+        if(!(own instanceof Boolean)||!matches)
             throw new IOException("作者资料与请求不匹配");
-        validateProfile(profile,64);
-        JSONObject result=new JSONObject().put("authorId",id).put("own",own);
-        for(String key:new String[]{"nickname","signature","avatar"})result.put(key,profile.getString(key));
-        for(String key:new String[]{"works","hearts","downloads"}){
-            Object value=profile.opt(key);
-            if(!(value instanceof Integer||value instanceof Long)||((Number)value).longValue()<0)
-                throw new IOException("作者统计数据无效");
-            result.put(key,value);
+        JSONObject result=publicAuthor(profile).put("own",own);
+        for(String key:new String[]{"works","hearts","downloads"})result.put(key,countField(profile,key));
+        if(followState!=null||profile.has("following")||profile.has("followers")||profile.has("isFollowing")||profile.has("canFollow")){
+            boolean isFollowing=flagField(profile,"isFollowing"),canFollow=flagField(profile,"canFollow");
+            if(followState!=null&&(Boolean.TRUE.equals(own)||isFollowing!="1".equals(followState)))
+                throw new IOException("关注结果与请求不匹配");
+            result.put("following",countField(profile,"following")).put("followers",countField(profile,"followers"))
+                .put("isFollowing",isFollowing).put("canFollow",canFollow);
         }
         return new JSONObject().put("profile",result);
     }
@@ -327,6 +373,8 @@ final class WorkshopHttp {
             case "deleteAccount":fields=new String[]{"password"};break;
             case "nickname":fields=new String[]{"nickname"};break;
             case "profile":fields=new String[]{"authorId"};break;
+            case "follow":fields=new String[]{"authorId","state"};break;
+            case "relations":fields=new String[]{"kind","page"};break;
             case "saveProfile":fields=new String[]{"nickname","signature","avatar"};break;
             case "status":case "claim":case "logout":fields=new String[0];break;
             default:throw new IOException("无效的账号操作");
@@ -351,11 +399,12 @@ final class WorkshopHttp {
         boolean mail=op.equals("sendCode")||op.equals("sendResetCode");
         boolean verifying=op.equals("captcha")||mail||op.equals("checkResetCode");
         boolean saving=op.equals("saveProfile"),reading=op.equals("profile");
+        boolean follow=op.equals("follow"),relations=op.equals("relations");
         String path="/account/"+op,bearer=deviceFlow||verifying?token:sessions.current();
         JSONObject guest=new JSONObject().put("account",JSONObject.NULL);
         if(bearer==null){
             if(op.equals("status")||op.equals("logout"))return guest;
-            if(reading||saving)throw new Expired();
+            if(reading||saving||follow||relations)throw new Expired();
             throw new IOException("请先登录创意工坊账号");
         }
         if(op.equals("logout")){
@@ -366,9 +415,12 @@ final class WorkshopHttp {
         }
         if(counts)body.put("device",token);
         if(saving)validateProfile(body,20);
-        String authorId=reading?body.getString("authorId"):"";
-        if(!authorId.isEmpty()&&!authorId.matches("[0-9a-f]{32}"))
+        String authorId=reading||follow?body.getString("authorId"):"";
+        if((follow||!authorId.isEmpty())&&!authorId.matches("[0-9a-f]{32}"))
             throw new IOException("作者编号无效");
+        if(follow&&!body.getString("state").matches("[01]"))throw new IOException("关注状态无效");
+        if(relations&&(!body.getString("kind").matches("following|followers")||!body.getString("page").matches("[1-9][0-9]{0,6}")))
+            throw new IOException("关注或粉丝列表参数无效");
         byte[] data=body.toString().getBytes("UTF-8");
         if(data.length>(saving?65536:4096))throw new IOException("账号信息过长");
         JSONObject reply=new JSONObject(postJson(path,data,bearer));
@@ -377,7 +429,8 @@ final class WorkshopHttp {
             sessions.clear(bearer);
             return guest.put("deleted",true);
         }
-        if(saving||reading)return profileReply(reply,authorId);
+        if(saving||reading||follow)return profileReply(reply,authorId,follow?body.getString("state"):null);
+        if(relations)return relationsReply(reply,Integer.parseInt(body.getString("page")));
         if(op.equals("captcha"))return captchaReply(reply);
         if(op.equals("checkResetCode")){
             if(!Boolean.TRUE.equals(reply.opt("verified")))throw new IOException("邮箱验证码未通过验证");
