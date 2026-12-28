@@ -48,9 +48,14 @@ final class VoiceTitles {
         return title.equals("其他语音")?7:5;
     }
     static Map<String,String> events(MasterTable table,long card){
+        return events(table,card,table.artwork.get(card));
+    }
+    static Map<String,String> events(MasterTable table,long card,String art){
         Map<String,String> result=new LinkedHashMap<>();
-        String voice=table.voices.get(card);
-        table.voiceEvents.getOrDefault(card,Collections.emptyMap()).entrySet().stream()
+        boolean base=Objects.equals(art,table.artwork.get(card));
+        String voice=base?table.voices.get(card):table.artVoices.get(art);
+        (base?table.voiceEvents.getOrDefault(card,Collections.emptyMap()):
+            table.artEvents.getOrDefault(art,Collections.emptyMap())).entrySet().stream()
             .sorted(Comparator.comparingInt(e->rank(e.getValue())))
             .forEach(e->result.put(e.getKey(),describe(table,voice,e.getKey(),e.getValue())));
         return result;

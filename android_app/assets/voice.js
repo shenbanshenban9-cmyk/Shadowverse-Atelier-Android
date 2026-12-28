@@ -41,6 +41,7 @@ function voiceFailed(index){
 const voiceObserver=new IntersectionObserver(entries=>{
  for(const entry of entries){
   const row=voiceRows.get(+entry.target.dataset.track);
+  if(!row||!entry.target.isConnected)continue;
   row.visible=entry.isIntersecting;
   if(row.visible&&!row.peaks)row.load();
   if(!row.visible)row.buffer=null;
@@ -92,7 +93,7 @@ function voiceControls(element,index,play,replace){
   row.pending=(async()=>{
    try{
     audioContext??=new AudioContext();
-    const response=await fetch('https://atelier.invalid/voice/'+index+'?v='+revision,{cache:'no-store'});
+    const response=await fetch('https://atelier.invalid/voice/'+index+'?art='+encodeURIComponent(voiceArt)+'&v='+revision,{cache:'no-store'});
     const buffer=await audioContext.decodeAudioData(await response.arrayBuffer());
     if(revision!==row.revision)return;
     const peaks=new Float32Array(150);

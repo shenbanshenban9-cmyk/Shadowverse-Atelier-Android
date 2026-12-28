@@ -29,6 +29,10 @@ final class MasterTable {
     private final Map<Long,Long> resourceByCard = new HashMap<>();
     private final Map<Long,String> resourceGroup = new HashMap<>();
     private final Map<Long,Set<Long>> sharedFields=new HashMap<>();
+    // Ownership includes styles, but a change must only fan out inside one UV group.
+    private final Map<Long,Set<Long>> ownedStyles=new HashMap<>();
+    private final Map<Long,Set<Long>> stylePeers=new HashMap<>();
+    private final Map<Long,Long> styleRoots=new HashMap<>();
     private final Map<String,Set<Long>> linkedResources = new HashMap<>();
     private static final class FieldRow {
         final int[] at=new int[13];
@@ -254,6 +258,26 @@ final class MasterTable {
         for(long card:styleArt.keySet()){String art=artwork.get(card);if(art!=null)shared.computeIfAbsent(art,k->new TreeSet<>()).addAll(styleArt.get(card));}
         for(long card:cardKeys.keySet()){Set<String> list=shared.get(artwork.get(card));if(list!=null)styleArt.put(card,new ArrayList<>(list));}
 
+        for(Map.Entry<Long,List<String>> entry:styleArt.entrySet()){
+            long card=entry.getKey();
+            if(types.getOrDefault(card,0)!=1)continue;
+            Set<Long> primary=resourcesFor(card);
+            for(String art:entry.getValue()){
+                Long rid=resourceForArt.get(art);
+                if(rid==null||primary.contains(rid))continue;
+                // Emblems can reuse the same UV anchor. Only include the declared foil and exact texture peers.
+                Set<Long> peers=new LinkedHashSet<>(fieldPeers(rid));
+                String foil=premiumArt.get(art);
+                Long pair=foil==null?null:resourceForArt.get(foil);
+                if(pair!=null)peers.addAll(fieldPeers(pair));
+                peers.removeAll(primary);
+                ownedStyles.computeIfAbsent(card,k->new LinkedHashSet<>(primary)).addAll(peers);
+                for(long peer:peers){
+                    stylePeers.put(peer,peers);
+                    styleRoots.put(peer,rid);
+                }
+            }
+        }
     }
 
     static long id(Object value){return ((Number)value).longValue();}
@@ -457,7 +481,7 @@ final class MasterTable {
         if(!Objects.equals(artwork.get(card),original.artwork.get(card))||!cardKeys.containsKey(card))throw new IOException("备份与当前卡牌版本不匹配");
         rename(card,original.name(card));
         loadFields();original.loadFields();
-        Set<Long> resources=linkedResources.get(resourceGroup.get(card));
+        Set<Long> resources=ownedFieldsFor(card);
         if(resources!=null)for(long resource:resources){
             FieldRow from=original.fieldRows.get(resource);
             if(fieldRows.containsKey(resource)&&from!=null)
@@ -476,12 +500,39 @@ final class MasterTable {
         return result;
     }
     Set<Long> resourcesFor(long card){return linkedResources.getOrDefault(resourceGroup.get(card),Collections.emptySet());}
+    Set<Long> ownedFieldsFor(long card){
+        return ownedStyles.getOrDefault(card,resourcesFor(card));
+    }
+    private Set<Long> fieldGroup(long card,Long resource)throws IOException{
+        if(resource==null||!ownedFieldsFor(card).contains(resource))throw new IOException("战场取景不属于当前卡牌");
+        if(resourcesFor(card).contains(resource))return resourcesFor(card);
+        return stylePeers.getOrDefault(resource,Collections.singleton(resource));
+    }
+    void setStyleField(long card,String art,int state,float[] values)throws IOException{
+        Long rid=resourceForArt.get(art);
+        Set<Long> peers=fieldGroup(card,rid);
+        if(resourcesFor(card).contains(rid))throw new IOException("该画版没有独立取景");
+        resourceField(rid,state,false);
+        for(long peer:peers)if(fieldRows.containsKey(peer))setResourceField(peer,state,values);
+    }
+    // Collapse duplicate premium rows into their visible face for portable exports.
+    Map<String,Long> exportFields(long card,Set<Long> edited){
+        Map<String,Long> result=new TreeMap<>();
+        Set<Long> owned=ownedFieldsFor(card);
+        for(Map.Entry<String,Long> entry:resourceForArt.entrySet()){
+            Long rid=entry.getValue();
+            if(!edited.contains(rid)||!owned.contains(rid))continue;
+            Long canonical=styleRoots.get(rid);
+            if(canonical!=null&&!canonical.equals(rid)&&edited.contains(canonical))continue;
+            result.put(entry.getKey(),rid);
+        }
+        return result;
+    }
     // Use the same master rows as setField. Foil and special printings do not
     // necessarily have adjacent IDs, and can have separate texture/UV entries.
     Set<String> workshopFieldArts(long card,String art)throws IOException{
-        Set<Long> group=resourcesFor(card);
         Long resource=resourceForArt.get(art);
-        if(resource==null||!group.contains(resource))throw new IOException("取景卡面 "+art+" 不属于卡牌 "+card);
+        Set<Long> group=fieldGroup(card,resource);
         loadFields();
         if(!fieldRows.containsKey(resource))throw new IOException("当前游戏缺少卡面 "+art+" 的取景参数");
         Set<String> arts=new TreeSet<>();
@@ -493,7 +544,7 @@ final class MasterTable {
     }
     MasterTable rebaseEditsOnto(MasterTable fresh,long restoredCard)throws IOException{
         String excluded=cardKeys.get(restoredCard);for(long card:cardKeys.keySet())if(!Objects.equals(cardKeys.get(card),excluded)&&fresh.cardKeys.containsKey(card)&&!Objects.equals(name(card),originalLabels.get(cardKeys.get(card))))fresh.rename(card,name(card));
-        Set<Long> omitted=resourcesFor(restoredCard);for(Map.Entry<Long,float[]> entry:changedResourceFields().entrySet())if(!omitted.contains(entry.getKey()))for(int state=0;state<3;state++)fresh.setResourceField(entry.getKey(),state,Arrays.copyOfRange(entry.getValue(),state*4,state*4+4));return fresh;
+        Set<Long> omitted=ownedFieldsFor(restoredCard);for(Map.Entry<Long,float[]> entry:changedResourceFields().entrySet())if(!omitted.contains(entry.getKey()))for(int state=0;state<3;state++)fresh.setResourceField(entry.getKey(),state,Arrays.copyOfRange(entry.getValue(),state*4,state*4+4));return fresh;
     }
     // Measure with the same serializers used for output, without retaining either
     // the raw MessagePack or a second copy wrapped in a literal-only LZ4 block.

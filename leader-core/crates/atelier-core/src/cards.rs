@@ -30,8 +30,8 @@ pub use variant::{
 };
 pub(crate) use voice::VoiceResource;
 pub use voice::{
-    apply_wem_gain, load_variant_voice_plan, preview_wem_gain, variant_voice_plan,
-    LoadedVariantVoicePlan, VariantVoicePlan, VoiceMatch,
+    append_style_voices, apply_wem_gain, load_variant_voice_plan, preview_wem_gain,
+    variant_voice_plan, voice_banks, LoadedVariantVoicePlan, VariantVoicePlan, VoiceMatch,
 };
 
 const HEADER: &str = "Card/Header/log_";
@@ -361,9 +361,9 @@ pub fn visual_slots(ctx: &AtelierContext, card: &CardEntry) -> Result<Vec<SlotDe
 fn selected(ctx: &AtelierContext, card_id: i64, art: &str, hover: bool) -> Result<String> {
     let card = lookup(ctx, card_id)?;
     ensure!(
-        variant_faces(ctx, card).iter().any(
-            |f| f.art == art && (!hover || card.typ == 1 || f.state == 0)
-        ),
+        variant_faces(ctx, card)
+            .iter()
+            .any(|f| f.art == art && (!hover || card.typ == 1 || f.state == 0)),
         "无效的卡图预览"
     );
     face_asset(ctx, art).context("未找到卡面")
@@ -454,15 +454,30 @@ pub fn generate_card_header(
     )?)
 }
 pub fn card_hover_preview_png(ctx: &AtelierContext, card_id: i64, art: &str) -> Result<Vec<u8>> {
-    card_preview_png(ctx,card_id,art,false)
+    card_preview_png(ctx, card_id, art, false)
 }
 
-pub fn card_preview_png(ctx:&AtelierContext,card_id:i64,art:&str,large:bool)->Result<Vec<u8>> {
-    card_comparison_png(ctx,card_id,art,large,false)
+pub fn card_preview_png(
+    ctx: &AtelierContext,
+    card_id: i64,
+    art: &str,
+    large: bool,
+) -> Result<Vec<u8>> {
+    card_comparison_png(ctx, card_id, art, large, false)
 }
-pub fn card_comparison_png(ctx:&AtelierContext,card_id:i64,art:&str,large:bool,original:bool)->Result<Vec<u8>> {
+pub fn card_comparison_png(
+    ctx: &AtelierContext,
+    card_id: i64,
+    art: &str,
+    large: bool,
+    original: bool,
+) -> Result<Vec<u8>> {
     let name = selected(ctx, card_id, art, true)?;
-    let current = if original { texture_io::original_rgba(ctx,&name)? } else { texture_io::current_rgba(ctx,&name)? };
-    let (width,height) = if large {(848,1024)} else {(424,512)};
-    Ok(write_png(&resize_lanczos3(&current,width,height)?)?)
+    let current = if original {
+        texture_io::original_rgba(ctx, &name)?
+    } else {
+        texture_io::current_rgba(ctx, &name)?
+    };
+    let (width, height) = if large { (848, 1024) } else { (424, 512) };
+    Ok(write_png(&resize_lanczos3(&current, width, height)?)?)
 }

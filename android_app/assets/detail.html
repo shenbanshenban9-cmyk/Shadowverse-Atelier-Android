@@ -238,14 +238,36 @@ async function openFace(slot){
   save.textContent='重新读取取景';save.disabled=false;save.onclick=()=>openFace(slot);
  }
 }
+let voiceArt='';
 setTimeout(()=>{
- const clips=JSON.parse(Atelier.voices()),host=document.querySelector('#voices');
+ const host=document.querySelector('#voices'),choices=JSON.parse(Atelier.voiceOptions());
+ const name=g=>g?'异画 '+g:'原画';
+ if(!choices.length)return;
+ const menu=document.createElement('select'),list=document.createElement('div');
+ const label=document.createElement('label');label.textContent='语音画版　';label.append(menu);
+ menu.style.cssText='padding:10px 14px;border:1px solid #b8c9eb;border-radius:10px;background:white;color:#234bd5;font:inherit';
+ choices.forEach(c=>menu.add(new Option(name(c.group)+(c.target<0?'（无独立语音）':c.group!==c.target?'（共用）':''),c.art)));
+ if(choices.length>1)host.append(label);
+ host.append(list);
+ function render(){
+  voiceRequest++;stopVoice();voiceObserver.disconnect();
+  for(const row of voiceRows.values())row.revision++;
+  voiceRows.clear();list.replaceChildren();
+  const option=choices[menu.selectedIndex];voiceArt=option.art;
+  const clips=JSON.parse(Atelier.voices(voiceArt));
+  if(option.target<0){list.textContent='没有可编辑的独立语音包，请确认游戏语音资源已下载。';return}
+  if(option.target!==option.group){list.textContent='此画版与'+name(option.target)+'共用语音，无法单独替换。';return}
+  if(!clips.length){list.textContent='未读取到此画版的可替换语音。';return}
+  const shared=choices.filter(c=>c.group!==option.group&&c.target===option.group);
+  if(shared.length)list.append('与'+shared.map(c=>name(c.group)).join('、')+'共用，替换会同时生效。');
  for(const group of ['动作语音','技能语音','其他语音']){
   const items=clips.filter(c=>c.group===group);if(!items.length)continue;
   const section=document.createElement('section');section.className='voice-group';const title=document.createElement('h2');title.textContent=group;
   const grid=document.createElement('div');grid.className='voice-grid';section.append(title,grid);
   for(const clip of items){const row=document.createElement('div');row.className='voice-row';let name=document.createElement('h3');const [action,...conditions]=clip.label.split(' · ');name.textContent=action;
-  if(conditions.length){const condition=document.createElement('span');condition.className='condition';condition.textContent=conditions.join(' · ');name.append(condition)}let id=document.createElement('small');id.textContent='音轨 '+String(clip.index+1).padStart(3,'0');let tools=document.createElement('div');tools.className='toolbar';let play=document.createElement('button');play.textContent='试听';let replace=document.createElement('button');replace.textContent='替换语音';tools.append(play,replace);row.append(name,id,tools);voiceControls(row,clip.index,play,replace);grid.append(row)}host.append(section);
+  if(conditions.length){const condition=document.createElement('span');condition.className='condition';condition.textContent=conditions.join(' · ');name.append(condition)}let id=document.createElement('small');id.textContent='音轨 '+String(clip.index+1).padStart(3,'0');let tools=document.createElement('div');tools.className='toolbar';let play=document.createElement('button');play.textContent='试听';let replace=document.createElement('button');replace.textContent='替换语音';tools.append(play,replace);row.append(name,id,tools);voiceControls(row,clip.index,play,replace);grid.append(row)}list.append(section);
  }
+ }
+ menu.onchange=render;render();
 },80);
 </script></html>

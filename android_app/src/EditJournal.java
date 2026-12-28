@@ -39,7 +39,7 @@ final class EditJournal {
     }
     static JSONObject selected(JSONObject edits,MasterTable master,Set<Long> selection,boolean portable)throws Exception{
         Set<Long> resources=new HashSet<>();
-        for(long id:selection)if(id>0)resources.addAll(master.resourcesFor(id));
+        for(long id:selection)if(id>0)resources.addAll(master.ownedFieldsFor(id));
         JSONObject filtered=new JSONObject().put("schema",1);
         for(String section:new String[]{"names","fields","homes","stages"}){
             JSONObject src=edits.optJSONObject(section),dst=new JSONObject();

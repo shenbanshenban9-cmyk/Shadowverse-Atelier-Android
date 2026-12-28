@@ -62,7 +62,7 @@ final class CardDraft {
             if(!next.cardKeys.containsKey(id))throw new IOException("草稿中的卡牌已不存在");
             String key=Long.toString(id);
             if(names.has(key))next.rename(id,names.getString(key));
-            Set<Long> resources=new HashSet<>(next.resourcesFor(id));
+            Set<Long> resources=new HashSet<>(next.ownedFieldsFor(id));
             // Alternate-art framing is keyed by the individual resource, not the base art group.
             for(String art:next.styleArt.getOrDefault(id,Collections.emptyList())){
                 Long resource=next.resourceForArt.get(art);

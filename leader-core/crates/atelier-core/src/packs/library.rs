@@ -32,7 +32,9 @@ fn member_id(entry: &fs::DirEntry) -> Result<Option<String>> {
     if !entry.file_type()?.is_file() {
         return Ok(None);
     }
-    Ok(entry.file_name().to_str()
+    Ok(entry
+        .file_name()
+        .to_str()
         .and_then(|name| name.strip_suffix(".zip"))
         .filter(|s| valid_version(s))
         .map(str::to_owned))
@@ -204,10 +206,9 @@ fn save_active(
             if row["automatic"] == automatic
                 && row["versionName"] == title
                 && row["fingerprint"] == fingerprint
+                && suspended::verify(&path).is_ok()
             {
-                if suspended::verify(&path).is_ok() {
-                    return Ok(Some(version));
-                }
+                return Ok(Some(version));
             }
         }
     }
@@ -523,7 +524,9 @@ fn stats(ctx: &AtelierContext) -> Result<Value> {
         }
     }
     let rows=items.into_iter().map(|(key,usage)|json!({"key":key,"bytes":usage.bytes,"backup":usage.backup,"versions":usage.versions})).collect::<Vec<_>>();
-    Ok(json!({"ok":true,"items":rows,"backupTotal":backup_total,"cache":cache,"connected":connected}))
+    Ok(
+        json!({"ok":true,"items":rows,"backupTotal":backup_total,"cache":cache,"connected":connected}),
+    )
 }
 
 #[cfg(test)]

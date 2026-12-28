@@ -16,12 +16,13 @@ final class WorkshopVoices {
         private final JSONArray visible=new JSONArray();
         private final List<JSONObject> banks=new ArrayList<>();
         private final List<Integer> positions=new ArrayList<>();
-        void add(JSONObject entry)throws JSONException{
+        void add(JSONObject entry)throws JSONException{add(entry,null);}
+        void add(JSONObject entry,Integer variant)throws JSONException{
             JSONArray media=entry.optJSONArray("media");
             if(media!=null)for(int i=0;i<media.length()&&banks.size()<500;i++){
                 String id=media.optString(i);
                 if(!id.matches("[0-9]{1,10}")||Long.parseLong(id)>0xffffffffL)continue;
-                visible.put(new JSONObject().put("index",banks.size()).put("media",id));
+                visible.put(new JSONObject().put("index",banks.size()).put("media",id).put("variant",variant));
                 banks.add(entry);
                 positions.add(i);
             }

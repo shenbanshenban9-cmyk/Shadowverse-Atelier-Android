@@ -337,10 +337,22 @@ public final class MainActivity extends Activity {
         return file==null?readAsset(asset):java.nio.file.Files.readAllBytes(file.toPath());
     }
     private Asset voiceAsset(long card){
-        String id=master.voices.get(card);if(id==null)return null;
+        return voiceForId(master.voices.get(card));
+    }
+    private Asset voiceForId(String id){
+        if(id==null||id.isEmpty())return null;
         String prefix="sound/Android/d/Japanese(JP)/";
         Asset pack=assets.get(prefix+id+".pck");
         return pack==null?assets.get(prefix+"dx_"+id+".pck"):pack;
+    }
+    private Map<String,Asset> cardVoices(long card) {
+        Map<String,Asset> result=new LinkedHashMap<>();
+        String base=master.artwork.get(card);
+        for(CardArtTargets.Target target:cardArtwork(card).values()){
+            if(target.state!=0)continue;
+            result.put(target.art,target.art.equals(base)?voiceAsset(card):voiceForId(master.artVoices.get(target.art)));
+        }
+        return result;
     }
     private void selectVoice(Asset asset){
         if(busy)return;
@@ -396,30 +408,32 @@ public final class MainActivity extends Activity {
         Asset asset=voiceAsset;int n=voiceIndex;long owner=selected;
         WebView page=libraryWeb;
         LibraryBridge bridge=activeBridge;
+        VoiceBank captured=bridge!=null&&bridge.editingVoice==asset?bridge.voiceSource:null;
+        if(file==null&&captured==null)return;
         busy=true;updateControls();
         worker.execute(()->{
             File draft=null;
             try{
                 VoiceBank bank=new VoiceBank(current(asset));
                 // Keep the unamplified source for repeat adjustments, including recovery from mute.
-                byte[] base=file==null?bridge.voiceSource.clip(n):bank.clip(n);
+                byte[] base=file==null?captured.clip(n):bank.clip(n);
                 byte[] replacement=AudioEncoder.replacement(this,file,base,percent);
-                VoiceBank refreshed=file!=null&&bridge!=null&&bridge.voiceSource!=null
-                    ?new VoiceBank(bridge.voiceSource.replace(n,replacement)):null;
+                VoiceBank refreshed=file!=null&&captured!=null
+                    ?new VoiceBank(captured.replace(n,replacement)):null;
                 byte[] next=bank.replace(n,replacement);
                 draft=File.createTempFile("voice-",".pck",getCacheDir());java.nio.file.Files.write(draft.toPath(),next);
                 File ready=draft;
                 runOnUiThread(()->{
                     File last=staged.put(asset.hash,ready);if(last!=null)last.delete();
                     busy=false;
-                    boolean live=page!=null&&page==libraryWeb&&owner==selected&&bridge!=null&&bridge.voiceSource!=null;
+                    boolean live=page!=null&&page==libraryWeb&&owner==selected&&bridge!=null&&asset==bridge.editingVoice&&bridge.voiceSource!=null;
                     if(live&&refreshed!=null)bridge.voiceSource=refreshed;
                     recordFieldChange(owner,!live);
                     if(live)page.evaluateJavascript("voiceSaved("+n+","+percent+","+(file!=null)+")",null);
                 });
             }catch(Exception|UnsatisfiedLinkError e){if(draft!=null)draft.delete();runOnUiThread(()->{
                 busy=false;updateControls();
-                if(page!=null&&page==libraryWeb)page.evaluateJavascript("voiceFailed("+n+")",null);
+                if(page!=null&&page==libraryWeb&&bridge!=null&&asset==bridge.editingVoice)page.evaluateJavascript("voiceFailed("+n+")",null);
                 error(new IOException(e));
             });}
         });
@@ -2054,7 +2068,7 @@ public final class MainActivity extends Activity {
                 JSONObject fields=edits.optJSONObject("fields");
                 if(fields!=null&&fields.length()>0)for(long card:only==null?master.catalogGroups.keySet():only){
                     if(card<=0||!master.catalogGroups.containsKey(card))continue;
-                    for(long rid:master.resourcesFor(card)){
+                    for(long rid:master.ownedFieldsFor(card)){
                         if(fields.has(Long.toString(rid))){tags.computeIfAbsent(card,k->new LinkedHashSet<>()).add("战场取景");break;}
                     }
                 }
@@ -2306,12 +2320,18 @@ public final class MainActivity extends Activity {
         private WorkshopVoices.Tracks workshopTracks(JSONObject index,MasterTable data,long card,Set<String> modified)throws Exception{
             WorkshopVoices.Tracks tracks=new WorkshopVoices.Tracks();
             long owner=data.modOwner(card);
+            Map<String,Integer> groups=new HashMap<>();
+            int group=0;
+            for(Asset bank:cardVoices(card).values()){
+                if(bank!=null)groups.putIfAbsent(bank.path,group);
+                group++;
+            }
             for(Iterator<String> it=index.keys();it.hasNext();){
                 String path=it.next();
                 JSONObject row=index.optJSONObject(path);
                 if(row==null||data.modOwner(row.optLong("owner"))!=owner)continue;
                 if(modified!=null)modified.add(path);
-                if(path.startsWith("sound/Android/d/"))tracks.add(row);
+                if(path.startsWith("sound/Android/d/"))tracks.add(row,groups.get(path));
             }
             return tracks;
         }
@@ -2469,14 +2489,30 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public String modTarget(){return Long.toString(modTarget);}
 
         volatile VoiceBank voiceSource;
+        volatile Asset editingVoice;
+        volatile long editingVoiceCard;
+        @JavascriptInterface public String voiceOptions(){
+            org.json.JSONArray list=new org.json.JSONArray();
+            try{
+                Map<String,Integer> groups=new HashMap<>();
+                int group=0;
+                for(Map.Entry<String,Asset> e:cardVoices(selected).entrySet()){
+                    Asset asset=e.getValue();
+                    int target=asset==null?-1:groups.computeIfAbsent(asset.path,k->list.length());
+                    list.put(new JSONObject().put("art",e.getKey()).put("group",group++).put("target",target));
+                }
+            }catch(Exception e){diagnostics.record("WARN","voice","无法读取画版语音",e);}
+            return list.toString();
+        }
         @JavascriptInterface public void volume(int index,int percent){runOnUiThread(()->{
             if(activeBridge!=this||libraryWeb==null)return;
-            if(busy||voiceSource==null||master==null||selected==0||voiceAsset(selected)==null){
+            if(busy||voiceSource==null||master==null||selected!=editingVoiceCard||editingVoice==null){
                 libraryWeb.evaluateJavascript("voiceFailed("+index+")",null);return;
             }
-            voiceAsset=voiceAsset(selected);voiceIndex=index;stageVoice(null,percent);
+            voiceAsset=editingVoice;voiceIndex=index;stageVoice(null,percent);
         });}
-        synchronized WebResourceResponse previewVoice(int index)throws Exception{
+        synchronized WebResourceResponse previewVoice(int index,String art)throws Exception{
+            if(!Objects.equals(art,voiceArt)||voiceSource==null)throw new IOException("语音画版已切换");
             File ogg=File.createTempFile("wave-",".ogg",getCacheDir());
             try{
                 AudioEncoder.unpack(MainActivity.this,voiceSource.clip(index),ogg);
@@ -2600,22 +2636,26 @@ public final class MainActivity extends Activity {
                 MasterTable next=master.copyForEdit();
                 for(int state=0;state<3;state++){
                     float[] row=new float[4];for(int i=0;i<4;i++)row[i]=(float)values.getDouble(state*4+i);
-                    if(before.equals(master.artwork.get(owner)))next.setField(owner,state,row);else next.setResourceField(master.resourceForArt.getOrDefault(before,Long.parseLong(before)),state,row);
+                    if(before.equals(master.artwork.get(owner)))next.setField(owner,state,row);else next.setStyleField(owner,before,state,row);
                 }
                 master=next;recordFieldChange(owner);Toast.makeText(MainActivity.this,"取景已加入待导出的修改",Toast.LENGTH_SHORT).show();
             }catch(Exception e){error(e);}});
         }
         @JavascriptInterface public void chooseImage(String path){runOnUiThread(()->{if(!busy&&assets.containsKey(path)){pickingAsset=assets.get(path);selectFile("image/*",IMAGE);}});}
         @JavascriptInterface public void syncCurrentArt(String card,String art){runOnUiThread(()->copyCurrentArt(card,art));}
-        @JavascriptInterface public String voices(){
+        volatile String voiceArt;
+        @JavascriptInterface public synchronized String voices(String art){
             org.json.JSONArray list=new org.json.JSONArray();
+            editingVoice=null;voiceSource=null;voiceArt=null;
             try{
                 long card=selected;
                 MasterTable table=master;
-                Asset asset=voiceAsset(card);if(asset==null)return "[]";
+                Map<String,Asset> choices=cardVoices(card);
+                Asset asset=choices.get(art);
+                if(asset==null||!art.equals(choices.entrySet().stream().filter(e->e.getValue()==asset).findFirst().get().getKey()))return "[]";
                 VoiceBank bank=new VoiceBank(current(asset));
-                voiceSource=bank;
-                Map<Integer,String> labels=bank.labels(VoiceTitles.events(table,card));
+                Map<Integer,String> labels=bank.labels(VoiceTitles.events(table,card,art));
+                editingVoiceCard=card;voiceArt=art;voiceSource=bank;editingVoice=asset;
                 List<Integer> order=new ArrayList<>();
                 for(int i=0;i<bank.clips.size();i++)order.add(i);
                 order.sort(Comparator.comparingInt(i->VoiceTitles.rank(labels.getOrDefault(i,"其他语音"))));
@@ -2630,7 +2670,8 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public void voice(int index,boolean replace){runOnUiThread(()->{
             if(busy||master==null)return;
-            Asset asset=voiceAsset(selected);if(asset==null)return;
+            Asset asset=editingVoice;
+            if(activeBridge!=this||asset==null||editingVoiceCard!=selected||voiceSource==null)return;
             if(replace){voiceAsset=asset;voiceIndex=index;selectFile("*/*",VOICE);}
             else{
                 busy=true;worker.execute(()->{try{byte[] clip=new VoiceBank(current(asset)).clip(index);runOnUiThread(()->{busy=false;playClip(clip);});}
@@ -2768,7 +2809,7 @@ public final class MainActivity extends Activity {
                     catch(IOException e){return leaderResponse("audio/ogg",new ByteArrayInputStream(new byte[0]),404);}
                 }
                 if("https".equals(uri.getScheme())&&"atelier.invalid".equals(uri.getHost())&&uri.getPath().startsWith("/voice/")){
-                    try{return bridge.previewVoice(Integer.parseInt(uri.getLastPathSegment()));}
+                    try{return bridge.previewVoice(Integer.parseInt(uri.getLastPathSegment()),uri.getQueryParameter("art"));}
                     catch(Exception|UnsatisfiedLinkError e){return new WebResourceResponse("audio/ogg",null,new ByteArrayInputStream(new byte[0]));}
                 }
                 if("https".equals(uri.getScheme())&&"atelier.invalid".equals(uri.getHost())&&uri.getPath().startsWith("/mod-version/")){
@@ -3380,7 +3421,7 @@ public final class MainActivity extends Activity {
                         }else if(kind.equals("summon-name")&&card==10734120){
                             if(!Objects.equals(draft.byLabel.get("ENT_107341200").get(1),value))throw new IOException("召唤物名称与卡名配置不一致");
                         }else if(kind.equals("field")){
-                            for(long resourceId:master.resourcesFor(card))importedFields.put(Long.toString(resourceId),true);
+                            for(long resourceId:master.ownedFieldsFor(card))importedFields.put(Long.toString(resourceId),true);
                             org.json.JSONArray before=item.getJSONArray("before");
                             if(!(value instanceof org.json.JSONArray)||before.length()!=12||((org.json.JSONArray)value).length()!=12)throw new IOException("取景配置无效");
                             for(int state=0;state<3;state++){
@@ -3389,7 +3430,7 @@ public final class MainActivity extends Activity {
                                     
                                     next[j]=(float)((org.json.JSONArray)value).getDouble(state*4+j);
                                 }
-                                int group=item.optInt("group",0);if(group==0)draft.setField(card,state,next);else{String art=variantArt(card,group);draft.setResourceField(master.resourceForArt.getOrDefault(art,Long.parseLong(art)),state,next);}
+                                int group=item.optInt("group",0);if(group==0)draft.setField(card,state,next);else{String art=variantArt(card,group);draft.setStyleField(card,art,state,next);}
                             }
                         }else throw new IOException("此配置项暂未支持："+kind);
                         owners.add(card);
@@ -3457,7 +3498,7 @@ public final class MainActivity extends Activity {
         for(long linked:master.links.getOrDefault(card,Collections.emptySet())){
             String number=master.artwork.get(linked);if(number!=null)art.add(number);
         }
-        Asset voice=voiceAsset(card);if(voice!=null)result.add(voice.hash);
+        for(Asset voice:cardVoices(card).values())if(voice!=null)result.add(voice.hash);
         Set<String> exact=CardArtTargets.resources(art,this::premiumMaterial);
         String prefix=base==null?null:base.substring(0,base.length()-2);
         for(Asset asset:candidates){
@@ -3693,7 +3734,7 @@ public final class MainActivity extends Activity {
             }
             if(overlap.isEmpty())continue;
             if("fields".equals(section)){
-                for(long card:master.catalogGroups.keySet())if(!Collections.disjoint(overlap,master.resourcesFor(card)))
+                for(long card:master.catalogGroups.keySet())if(!Collections.disjoint(overlap,master.ownedFieldsFor(card)))
                     conflicts.computeIfAbsent(master.modOwner(card),k->new LinkedHashSet<>()).add("战场取景");
             }else for(long id:overlap){
                 boolean stage="stages".equals(section);
@@ -3750,7 +3791,7 @@ public final class MainActivity extends Activity {
         if("stats".equals(action)){
             Map<Long,Long> fieldOwners=new HashMap<>();
             if(master!=null)for(long card:master.catalogGroups.keySet())
-                for(long field:master.resourcesFor(card))fieldOwners.put(field,master.modOwner(card));
+                for(long field:master.ownedFieldsFor(card))fieldOwners.put(field,master.modOwner(card));
             return library.stats(cardBackups(),k->master==null?k:master.modOwner(k),fieldOwners,getCacheDir())
                 .put("connected",master!=null);
         }
@@ -3858,7 +3899,7 @@ public final class MainActivity extends Activity {
             pack.put("leader",entry.optBoolean("classic")?new JSONObject().put("classic",entry.getInt("donor")):entry.getInt("donor"));
         }else{
             Set<Long> resources=new HashSet<>();
-            if(owner>0)resources.addAll(master.resourcesFor(owner));
+            if(owner>0)resources.addAll(master.ownedFieldsFor(owner));
             for(String section:new String[]{"names","fields","stages","homes"}){
                 JSONObject source=edits.optJSONObject(section),dest=new JSONObject();
                 if(source==null)continue;
@@ -3980,7 +4021,7 @@ public final class MainActivity extends Activity {
             for(Iterator<String> it=src.keys();it.hasNext();){
                 String k=it.next();
                 if(owner>0&&!("names".equals(section)&&master.modOwner(Long.parseLong(k))==owner||
-                        "fields".equals(section)&&master.resourcesFor(owner).contains(Long.parseLong(k))))
+                        "fields".equals(section)&&master.ownedFieldsFor(owner).contains(Long.parseLong(k))))
                     throw new IOException("存档中的文本或取景与当前卡牌不符");
                 if(dst.has(k))throw new IOException("文本或取景已有新修改，未覆盖");
                 dst.put(k,src.get(k));
@@ -4259,7 +4300,7 @@ public final class MainActivity extends Activity {
                 if(names!=null)for(Iterator<String> it=names.keys();it.hasNext();){
                     if(master.modOwner(Long.parseLong(it.next()))==owner){it.remove();editMaster=true;}
                 }
-                if(fields!=null)for(long rid:master.resourcesFor(owner))
+                if(fields!=null)for(long rid:master.ownedFieldsFor(owner))
                     if(fields.remove(Long.toString(rid))!=null)editMaster=true;
             }else{
                 JSONObject section=edits.optJSONObject(stage?"stages":"homes");
@@ -4363,7 +4404,7 @@ public final class MainActivity extends Activity {
                 }
                 try(InputStream in=new FileInputStream(localZip);OutputStream out=exportOutput(doc)){copy(in,out);}
                 applyGameZip(Uri.fromFile(localZip));
-                invalidateTextures(hashes);editJournal().removeCard(card,master.resourcesFor(card));AppliedResources applied=new AppliedResources(channelFiles());for(String hash:hashes)if(!hash.equals(resourceHash))applied.remove(byHash(hash).path);
+                invalidateTextures(hashes);editJournal().removeCard(card,master.ownedFieldsFor(card));AppliedResources applied=new AppliedResources(channelFiles());for(String hash:hashes)if(!hash.equals(resourceHash))applied.remove(byHash(hash).path);
                 forgetWorkshop(master.modOwner(card));
                 runOnUiThread(()->{
                     master=draft;shelfWritten(card);refreshAppliedOwners();Set<String> remove=cardAssetHashes(card);remove.addAll(hashes);remove.remove(resourceHash);
@@ -4699,7 +4740,7 @@ public final class MainActivity extends Activity {
             for(Iterator<String> it=stored.keys();it.hasNext();){String name=it.next();JSONObject row=stored.getJSONObject(name);long owner=Long.parseLong(row.getString("owner"));if(selection!=null&&!selection.contains(master.modOwner(owner))||single!=0&&owner!=single)continue;files.put(name,applied.blob(row));rows.put(name,row);}
             Set<String> singleHashes=single==0?Collections.emptySet():cardAssetHashes(single);
             if(selection==null)for(Map.Entry<String,File> e:staged.entrySet()){if(single!=0&&!singleHashes.contains(e.getKey()))continue;Asset asset=byHash(e.getKey());files.put(asset.path,e.getValue());rows.put(asset.path,new JSONObject().put("seed",Long.toString(asset.seed)).put("owner",Long.toString(single==0?selected:single)).put("sha256",digest(java.nio.file.Files.readAllBytes(e.getValue().toPath()))));}
-            if(single!=0){JSONObject names=new JSONObject(),fields=new JSONObject();Set<Long> owners=new HashSet<>(master.catalogGroups.getOrDefault(single,Collections.singletonList(single)));JSONObject allNames=edits.optJSONObject("names"),allFields=edits.optJSONObject("fields");if(allNames!=null)for(long owner:owners)if(allNames.has(Long.toString(owner)))names.put(Long.toString(owner),allNames.get(Long.toString(owner)));if(allFields!=null)for(long resource:master.resourcesFor(single))if(allFields.has(Long.toString(resource)))fields.put(Long.toString(resource),allFields.get(Long.toString(resource)));edits=new JSONObject().put("schema",1).put("names",names).put("fields",fields);}
+            if(single!=0){JSONObject names=new JSONObject(),fields=new JSONObject();Set<Long> owners=new HashSet<>(master.catalogGroups.getOrDefault(single,Collections.singletonList(single)));JSONObject allNames=edits.optJSONObject("names"),allFields=edits.optJSONObject("fields");if(allNames!=null)for(long owner:owners)if(allNames.has(Long.toString(owner)))names.put(Long.toString(owner),allNames.get(Long.toString(owner)));if(allFields!=null)for(long resource:master.ownedFieldsFor(single))if(allFields.has(Long.toString(resource)))fields.put(Long.toString(resource),allFields.get(Long.toString(resource)));edits=new JSONObject().put("schema",1).put("names",names).put("fields",fields);}
             doc=createZip(exportFolder(),filename);
             org.json.JSONArray manifest=new org.json.JSONArray();JSONObject pack=new JSONObject().put("format","atelier-android").put("schema",1).put("version","1.1").put("edits",edits).put("resources",manifest);
             try(ZipOutputStream zip=new ZipOutputStream(exportOutput(doc))){int index=0;for(Map.Entry<String,File> e:files.entrySet()){String file="resources/"+index++;JSONObject row=new JSONObject(rows.get(e.getKey()).toString()).put("name",e.getKey()).put("file",file);row.remove("blob");row.remove("gameHash");manifest.put(row);zip.putNextEntry(new ZipEntry(file));try(InputStream in=new FileInputStream(e.getValue())){copy(in,zip);}zip.closeEntry();}
@@ -4814,7 +4855,7 @@ public final class MainActivity extends Activity {
         if(fields!=null)for(Iterator<String> it=fields.keys();it.hasNext();){
             String art=it.next();
             long id=pack.getJSONObject("fieldOwners").getLong(art);
-            if(!master.resourcesFor(id).contains(master.resourceForArt.get(art)))
+            if(!master.ownedFieldsFor(id).contains(master.resourceForArt.get(art)))
                 throw new IOException("战场取景不属于卡牌 "+id);
         }
         org.json.JSONArray rows=pack.getJSONArray("resources");
@@ -5104,6 +5145,8 @@ public final class MainActivity extends Activity {
         AppliedResources applied=new AppliedResources(channelFiles());JSONObject index=applied.index(),journal=editJournal().read();
         org.json.JSONArray rows=new org.json.JSONArray(),labels=new org.json.JSONArray(),warnings=new org.json.JSONArray();
         JSONObject fields=journal.optJSONObject("fields"),names=journal.optJSONObject("names");
+        Set<Long> editedFields=new HashSet<>();
+        if(fields!=null)for(Iterator<String> it=fields.keys();it.hasNext();)editedFields.add(Long.parseLong(it.next()));
         try(ZipOutputStream out=new ZipOutputStream(new FileOutputStream(file))){
             WorkshopPackage workshop=workshopServer==null?null:new WorkshopPackage(out,ids,workshopServer);
             for(long id:ids){
@@ -5128,8 +5171,7 @@ public final class MainActivity extends Activity {
                         String other=it.next();if(master.modOwner(Long.parseLong(other))==id){names.put(key,names.getString(other));break;}
                     }
                     if(names!=null&&names.has(key))rows.put(new JSONObject().put("kind","name").put("id",id).put("title",names.getString(key)));
-                    if(fields!=null)for(Map.Entry<String,Long> e:master.resourceForArt.entrySet()){
-                        if(!master.resourcesFor(id).contains(e.getValue())||!fields.has(""+e.getValue()))continue;
+                    if(fields!=null)for(Map.Entry<String,Long> e:master.exportFields(id,editedFields).entrySet()){
                         rows.put(new JSONObject().put("kind","field").put("id",id).put("art",e.getKey()).put("values",fields.getJSONArray(""+e.getValue())));
                     }
                     for(Iterator<String> it=index.keys();it.hasNext();){

@@ -93,7 +93,7 @@ final class DatArchive {
             for(Iterator<String> it=names.keys();it.hasNext();)included.add(catalog.modOwner(Long.parseLong(it.next())));
             for(Iterator<String> it=homes.keys();it.hasNext();)included.add(-Long.parseLong(it.next()));
             if(fields.length()>0)for(long owner:selection)if(owner>0)
-                for(long id:catalog.resourcesFor(owner))if(fields.has(Long.toString(id))){included.add(owner);break;}
+                for(long id:catalog.ownedFieldsFor(owner))if(fields.has(Long.toString(id))){included.add(owner);break;}
         }
         if(records.length()>0){
             merged=leaders.replay(merged,edits);

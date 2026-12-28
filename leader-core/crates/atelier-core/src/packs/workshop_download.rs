@@ -127,8 +127,8 @@ struct Writer<'a> {
     faces: Vec<VariantFace>,
     links: &'a FieldLinks,
     fields: BTreeMap<u32, battle_field::Coordinates>,
-    voice: String,
-    slots: Option<BTreeMap<MediaKey, Vec<u8>>>,
+    voices: BTreeSet<String>,
+    slots: Option<(String, BTreeMap<MediaKey, Vec<u8>>)>,
     selection: Option<&'a WorkshopSelection>,
     part: &'static str,
 }
@@ -296,17 +296,15 @@ impl Writer<'_> {
         )
     }
     fn audio(&mut self, name: &str, platform: &str, media: &Value, clip: &[u8]) -> Result<()> {
-        let target = &self.voice;
         let here = if platform == "android" {
             "sound/Android/"
         } else {
             "sound/Windows/"
         };
-        ensure!(
-            name.starts_with(here) && texture_io::leaf(name) == texture_io::leaf(target),
-            "语音包与目标卡牌不符"
-        );
-        self.validate(target)?;
+        let token = name.strip_prefix(here).context("语音平台错误")?;
+        let target = format!("sound/Windows/{token}");
+        ensure!(self.voices.contains(&target), "语音包与目标卡牌不符");
+        self.validate(&target)?;
         let key = if platform == "android" {
             MediaKey {
                 bank: number(media)?,
@@ -316,19 +314,20 @@ impl Writer<'_> {
             let (bank, media) = serde_json::from_value(media.clone())?;
             MediaKey { bank, media }
         };
-        if self.slots.is_none() {
-            self.slots = Some(pck::media_slots(&fs::read(original_path(
-                self.ctx, target,
-            )?)?)?);
+        if self.slots.as_ref().is_none_or(|(pack, _)| pack != &target) {
+            self.slots = Some((
+                target.clone(),
+                pck::media_slots(&fs::read(original_path(self.ctx, &target)?)?)?,
+            ));
         }
         let old = self
             .slots
             .as_ref()
-            .and_then(|s| s.get(&key))
+            .and_then(|(_, s)| s.get(&key))
             .context("目标区服缺少该卡语音槽位")?;
         pck::validate_wem(clip)?;
         self.append(
-            &target.clone(),
+            &target,
             json!({"kind":"voice","media":[key.bank,key.media],"base":digest(old)}),
             clip,
             None,
@@ -478,10 +477,16 @@ impl Writer<'_> {
                 if let Some(image) = row.get("image") {
                     let key = format!("images/{i}.png");
                     ensure!(*image == key, "图片条目不匹配");
-                    if self.select(if recipe { "卡面" } else { component(kind, name)? }) {
+                    if self.select(if recipe {
+                        "卡面"
+                    } else {
+                        component(kind, name)?
+                    }) {
                         let source = if recipe {
                             format!("{TEXTURES}{}", string(&row["art"])?)
-                        } else { name.to_owned() };
+                        } else {
+                            name.to_owned()
+                        };
                         self.image(&source, read(zip, &key, 64 << 20)?)?;
                     }
                 }
@@ -669,7 +674,7 @@ pub(super) fn convert_selected(
             faces: cards::variant_faces(ctx, card),
             links: &links,
             fields: BTreeMap::new(),
-            voice: cards::voice_pack(card),
+            voices: cards::voice_banks(ctx, card).into_values().collect(),
             slots: None,
             selection,
             part: "",
@@ -950,33 +955,56 @@ mod tests {
         // The latest completed import only changed the version stamp, so
         // restoring it must restore both the card and its previous ledger.
         let list = json!({"action":"versions","key":"10734120"});
-        let history = library::request(&mut ctx,&list)?;
+        let history = library::request(&mut ctx, &list)?;
         let old = history["previousId"].clone();
         assert!(!old.as_str().unwrap().is_empty());
-        let saved=library::request(&mut ctx,&json!({"action":"save","key":"10734120","name":"组合 A"}))?;
-        assert_eq!(library::request(&mut ctx,&list)?["previousId"],old);
-        library::request(&mut ctx,&json!({"action":"switch","key":"10734120","id":old}))?;
-        assert_eq!(workshop_installed(&ctx)?["items"][0]["versions"],
-            json!({"10734120":{"卡名":2,"战场取景":2}}));
-        let rollback=library::request(&mut ctx,&list)?["previousId"].clone();
-        library::request(&mut ctx,&json!({"action":"switch","key":"10734120","id":rollback}))?;
-        assert_eq!(workshop_installed(&ctx)?,updated);
-        let first_version=history["versions"].as_array().unwrap().last().unwrap()["id"].clone();
-        library::request(&mut ctx,&json!({"action":"switch","key":"10734120","id":first_version}))?;
-        assert_eq!(before(&ctx),old_name);
-        assert_eq!(workshop_installed(&ctx)?["items"][0]["selection"],fields);
-        library::request(&mut ctx,&json!({"action":"switch","key":"10734120","id":saved["id"]}))?;
-        assert_eq!(before(&ctx),"单项更新");
-        assert_eq!(workshop_installed(&ctx)?,updated);
-        assert!(library::request(&mut ctx,&json!({"action":"switch","key":"10734120","id":"../outside"})).is_err());
-        assert_eq!(workshop_installed(&ctx)?,updated);
-        let data=json!({"plans":[{"name":"组合 A"}],"groups":["收藏"]});
-        library::request(&mut ctx,&json!({"action":"write","data":data}))?;
-        let result=library::request(&mut ctx,&json!({"action":"read"}))?;
-        assert_eq!(result["data"],data);
-        assert_eq!(result["archived"][0]["key"],"10734120");
-        let conflicts=import_conflicts(&ctx,&pc,PackScope::default(),None)?;
-        assert!(conflicts.iter().any(|s|s.contains("卡名")&&s.contains("战场取景")));
+        let saved = library::request(
+            &mut ctx,
+            &json!({"action":"save","key":"10734120","name":"组合 A"}),
+        )?;
+        assert_eq!(library::request(&mut ctx, &list)?["previousId"], old);
+        library::request(
+            &mut ctx,
+            &json!({"action":"switch","key":"10734120","id":old}),
+        )?;
+        assert_eq!(
+            workshop_installed(&ctx)?["items"][0]["versions"],
+            json!({"10734120":{"卡名":2,"战场取景":2}})
+        );
+        let rollback = library::request(&mut ctx, &list)?["previousId"].clone();
+        library::request(
+            &mut ctx,
+            &json!({"action":"switch","key":"10734120","id":rollback}),
+        )?;
+        assert_eq!(workshop_installed(&ctx)?, updated);
+        let first_version = history["versions"].as_array().unwrap().last().unwrap()["id"].clone();
+        library::request(
+            &mut ctx,
+            &json!({"action":"switch","key":"10734120","id":first_version}),
+        )?;
+        assert_eq!(before(&ctx), old_name);
+        assert_eq!(workshop_installed(&ctx)?["items"][0]["selection"], fields);
+        library::request(
+            &mut ctx,
+            &json!({"action":"switch","key":"10734120","id":saved["id"]}),
+        )?;
+        assert_eq!(before(&ctx), "单项更新");
+        assert_eq!(workshop_installed(&ctx)?, updated);
+        assert!(library::request(
+            &mut ctx,
+            &json!({"action":"switch","key":"10734120","id":"../outside"})
+        )
+        .is_err());
+        assert_eq!(workshop_installed(&ctx)?, updated);
+        let data = json!({"plans":[{"name":"组合 A"}],"groups":["收藏"]});
+        library::request(&mut ctx, &json!({"action":"write","data":data}))?;
+        let result = library::request(&mut ctx, &json!({"action":"read"}))?;
+        assert_eq!(result["data"], data);
+        assert_eq!(result["archived"][0]["key"], "10734120");
+        let conflicts = import_conflicts(&ctx, &pc, PackScope::default(), None)?;
+        assert!(conflicts
+            .iter()
+            .any(|s| s.contains("卡名") && s.contains("战场取景")));
         Ok(())
     }
 

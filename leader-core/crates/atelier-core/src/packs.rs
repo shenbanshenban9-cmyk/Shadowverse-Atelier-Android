@@ -1,23 +1,22 @@
 //! Workshop ZIPs. A manifest addresses logical resources, never filesystem paths.
 mod android;
 mod export;
-mod workshop_export;
 mod workshop_download;
+mod workshop_export;
 mod workshop_inbox;
 mod workshop_install;
-pub use workshop_install::{workshop_installed, WorkshopSelection};
-pub use workshop_inbox::{queue_workshop, queue_workshop_selection, workshop_inbox_view};
+pub use android::export_android;
 pub use workshop_download::{convert_workshop_card, convert_workshop_cards};
 pub use workshop_export::workshop_payload;
-pub use android::export_android;
+pub use workshop_inbox::{queue_workshop, queue_workshop_selection, workshop_inbox_view};
+pub use workshop_install::{workshop_installed, WorkshopSelection};
 mod import;
 pub use import::conflicts as import_conflicts;
 mod incoming;
-pub mod suspended;
 pub mod library;
 #[cfg(test)]
 mod stress;
-pub use incoming::apply_android_inbox;
+pub mod suspended;
 use crate::{
     backup::{owner_backup, reject_links},
     card_layers, cards,
@@ -33,6 +32,7 @@ use atelier_master::{
     catalog::load_catalog,
     rename,
 };
+pub use incoming::apply_android_inbox;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -85,7 +85,8 @@ fn allowed(ctx: &AtelierContext, owner: &str) -> Result<BTreeSet<String>> {
             .iter()
             .find(|c| Some(c.id) == card_id)
             .context("未知卡牌")?;
-        names.extend([MASTER.into(), cards::voice_pack(card)]);
+        names.insert(MASTER.into());
+        names.extend(cards::voice_banks(ctx, card).into_values());
         let mut crests: BTreeSet<_> = card.links.iter().map(|(_, s)| s.clone()).collect();
         for f in cards::variant_faces(ctx, card) {
             let art = f.art;
@@ -369,7 +370,11 @@ fn restore(
         owners.clear();
     }
     if removing {
-        let cards = rows.iter().filter(|r| r.owner.parse::<u32>().is_ok()).map(|r| r.owner.clone()).collect();
+        let cards = rows
+            .iter()
+            .filter(|r| r.owner.parse::<u32>().is_ok())
+            .map(|r| r.owner.clone())
+            .collect();
         workshop_install::forget(ctx, &mut tx, &cards)?;
     }
     let tracked = tx.contains(&workshop_install::path(ctx));
@@ -483,36 +488,72 @@ pub fn transfer_selection(
         None => restore(ctx, rows, BTreeSet::new(), true, &mut |_, _| {}),
     }
 }
-pub fn save_favorites(ctx:&AtelierContext,keys:&[String])->Result<()>{
-    ensure!(keys.iter().all(|s|s.len()<=40),"无效的收藏项");
-    crate::transaction::atomic_write(&ctx.data_dir.join("mod-favorites.json"),&serde_json::to_vec(keys)?)
+pub fn save_favorites(ctx: &AtelierContext, keys: &[String]) -> Result<()> {
+    ensure!(keys.iter().all(|s| s.len() <= 40), "无效的收藏项");
+    crate::transaction::atomic_write(
+        &ctx.data_dir.join("mod-favorites.json"),
+        &serde_json::to_vec(keys)?,
+    )
 }
 
-fn resource_tag(ctx:&AtelierContext, owner:&str, name:&str)->&'static str {
-    if name.ends_with(".pck") { "语音" }
-    else if owner.starts_with("战场-"){"战斗背景"}
-    else if owner.starts_with("主界面-"){"主界面画面"}
-    else if name.contains("Header/"){"横幅"}
-    else if name.contains("IconCrest/") || name.contains("Emblem/"){"纹章与信仰"}
-    else if name.starts_with(MATERIALS) && owner.parse::<i64>().ok().and_then(|id|ctx.cards.iter().find(|c|c.id==id)).is_some_and(|c|cards::variant_faces(ctx,c).iter().any(|f|cards::foil_name(ctx,&f.art).as_deref()==Some(name))){"闪卡"}
-    else{"卡面"}
+fn resource_tag(ctx: &AtelierContext, owner: &str, name: &str) -> &'static str {
+    if name.ends_with(".pck") {
+        "语音"
+    } else if owner.starts_with("战场-") {
+        "战斗背景"
+    } else if owner.starts_with("主界面-") {
+        "主界面画面"
+    } else if name.contains("Header/") {
+        "横幅"
+    } else if name.contains("IconCrest/") || name.contains("Emblem/") {
+        "纹章与信仰"
+    } else if name.starts_with(MATERIALS)
+        && owner
+            .parse::<i64>()
+            .ok()
+            .and_then(|id| ctx.cards.iter().find(|c| c.id == id))
+            .is_some_and(|c| {
+                cards::variant_faces(ctx, c)
+                    .iter()
+                    .any(|f| cards::foil_name(ctx, &f.art).as_deref() == Some(name))
+            })
+    {
+        "闪卡"
+    } else {
+        "卡面"
+    }
 }
 
-pub fn installed(ctx:&AtelierContext, only:Option<&str>)->Result<std::collections::BTreeMap<String,(u64,BTreeSet<&'static str>)>>{
-    let scope=PackScope{cards:true,homes:true,stages:true};
+pub fn installed(
+    ctx: &AtelierContext,
+    only: Option<&str>,
+) -> Result<std::collections::BTreeMap<String, (u64, BTreeSet<&'static str>)>> {
+    let scope = PackScope {
+        cards: true,
+        homes: true,
+        stages: true,
+    };
     let rows = match only {
         Some(key) => {
-            ensure!(["", "战场-", "主界面-"].iter().any(|p| id(key,p).is_some_and(|n| n>0)), "模组编号无效");
+            ensure!(
+                ["", "战场-", "主界面-"]
+                    .iter()
+                    .any(|p| id(key, p).is_some_and(|n| n > 0)),
+                "模组编号无效"
+            );
             owner_records(ctx, [key.to_owned()], None, false)?
         }
         None => records(ctx, scope, None, false)?,
     };
-    let mut out=installed_records(ctx, rows)?;
-    if only.is_none_or(|k|k.starts_with("主界面-")) {
+    let mut out = installed_records(ctx, rows)?;
+    if only.is_none_or(|k| k.starts_with("主界面-")) {
         for n in home::recovery::pending(ctx)? {
-            let key=format!("主界面-{n}");
-            if only.is_none_or(|k|k==key) {
-                out.entry(key).or_insert_with(||(0,BTreeSet::new())).1.insert("主界面待恢复");
+            let key = format!("主界面-{n}");
+            if only.is_none_or(|k| k == key) {
+                out.entry(key)
+                    .or_insert_with(|| (0, BTreeSet::new()))
+                    .1
+                    .insert("主界面待恢复");
             }
         }
     }
@@ -563,38 +604,51 @@ fn installed_master_tags(
                 None => master_edits::differences(ctx, owner, &old, &current)?,
             };
             if !edits.is_empty() {
-                tags.entry(owner.to_owned()).or_default().extend(edits.into_iter().map(|e| tag(e.kind)));
+                tags.entry(owner.to_owned())
+                    .or_default()
+                    .extend(edits.into_iter().map(|e| tag(e.kind)));
             }
         }
     }
     Ok(tags)
 }
 
-fn installed_records(ctx:&AtelierContext, rows:Vec<Record>)->Result<std::collections::BTreeMap<String,(u64,BTreeSet<&'static str>)>>{
+fn installed_records(
+    ctx: &AtelierContext,
+    rows: Vec<Record>,
+) -> Result<std::collections::BTreeMap<String, (u64, BTreeSet<&'static str>)>> {
     use std::collections::BTreeMap;
-    let mut out=BTreeMap::new();
+    let mut out = BTreeMap::new();
     let mut master_tags = installed_master_tags(ctx, &rows)?;
-    let mut observed=BTreeMap::new();
+    let mut observed = BTreeMap::new();
     for row in rows {
-        let path=&asset(ctx,&row.name)?.path;
-        let mut labels=BTreeSet::new();
-        if row.name==MASTER{
-            labels=master_tags.remove(&row.owner).unwrap_or_default();
-        }else{
-            if crate::transaction::files_equal(path,&row.backup)?{continue;}
-            if row.name.ends_with(".pck"){
-                use atelier_audio::pck::media_slots;
-                if media_slots(&fs::read(path)?)?==media_slots(&fs::read(&row.backup)?)?{continue;}
+        let path = &asset(ctx, &row.name)?.path;
+        let mut labels = BTreeSet::new();
+        if row.name == MASTER {
+            labels = master_tags.remove(&row.owner).unwrap_or_default();
+        } else {
+            if crate::transaction::files_equal(path, &row.backup)? {
+                continue;
             }
-            labels.insert(resource_tag(ctx,&row.owner,&row.name));
-            observed.insert(row.name.clone(),Some(row.owner.clone()));
+            if row.name.ends_with(".pck") {
+                use atelier_audio::pck::media_slots;
+                if media_slots(&fs::read(path)?)? == media_slots(&fs::read(&row.backup)?)? {
+                    continue;
+                }
+            }
+            labels.insert(resource_tag(ctx, &row.owner, &row.name));
+            observed.insert(row.name.clone(), Some(row.owner.clone()));
         }
-        if !labels.is_empty(){
-            let t=fs::metadata(path)?.modified()?.duration_since(std::time::UNIX_EPOCH)?.as_secs();
-            let (stamp,tags)=out.entry(row.owner).or_insert((0,BTreeSet::new()));
-            *stamp=t.max(*stamp);tags.extend(labels);
+        if !labels.is_empty() {
+            let t = fs::metadata(path)?
+                .modified()?
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_secs();
+            let (stamp, tags) = out.entry(row.owner).or_insert((0, BTreeSet::new()));
+            *stamp = t.max(*stamp);
+            tags.extend(labels);
         }
     }
-    crate::resource_watch::record(ctx,observed);
+    crate::resource_watch::record(ctx, observed);
     Ok(out)
 }
