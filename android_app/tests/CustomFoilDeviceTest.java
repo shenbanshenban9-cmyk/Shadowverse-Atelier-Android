@@ -56,9 +56,11 @@ public final class CustomFoilDeviceTest {
                         if (target.equals(name)) throw new AssertionError("Missing target " + target);
                         continue;
                     }
-                    byte[] result = MaterialResources.custom(source, target, texture, recipe);
+                    byte[] result = MaterialResources.custom(source, target, null, recipe);
                     TextureBundle.crypt(result, source.key(), source.seed(target));
-                    if (!mode.equals(FoilRecipe.installed(new FoilPreview(result)))) throw new AssertionError(target);
+                    FoilPreview unedited = new FoilPreview(result);
+                    if (!mode.equals(FoilRecipe.installed(unedited))) throw new AssertionError(target);
+                    verifyFace(source, target, texture, recipe, unedited);
                     Path tmp = Files.createTempFile(root, "material-", ".bundle");
                     try {
                         Files.write(tmp, result);
@@ -72,6 +74,54 @@ public final class CustomFoilDeviceTest {
         }
         if (checked == 0) throw new AssertionError("No custom foils tested");
         System.out.println("PASS desktop custom foil to Android, exact recipe round trip: " + checked);
+    }
+
+    private static UnityTree.Value main(FoilPreview model) throws Exception {
+        return model.slots.get("_MainTex").get("m_Texture");
+    }
+
+    private static void verifyFace(HomeResources.Source source, String target, TextureBundle art,
+                                   FoilRecipe recipe, FoilPreview unedited) throws Exception {
+        byte[] original = source.original(target);
+        TextureBundle.crypt(original, source.key(), source.seed(target));
+        FoilPreview base = new FoilPreview(original);
+        UnityTree.Value before = main(base);
+        if (!Arrays.equals(UnityTree.write(before), UnityTree.write(main(unedited))))
+            throw new AssertionError(target + " changed a separate original illustration");
+
+        byte[] pixels = new byte[art.width * art.height * 4];
+        Arrays.fill(pixels, (byte) 97);
+        TextureBundle changed = new TextureBundle(art.replace(pixels), "face");
+        byte[] result = MaterialResources.custom(source, target, changed, recipe);
+        TextureBundle.crypt(result, source.key(), source.seed(target));
+        FoilPreview model = new FoilPreview(result);
+        UnityTree.Value after = main(model);
+        if (!recipe.mode().equals(FoilRecipe.installed(model))) throw new AssertionError("Lost recipe");
+        int index = (int) before.get("m_FileID").number();
+        SerializedAssets file = base.files.get(base.materialFile);
+        if (index > 0) {
+            String path = file.externals.get(index - 1);
+            if (changed.files.containsKey(path.substring(path.lastIndexOf('/') + 1))) {
+                if (!Arrays.equals(UnityTree.write(before), UnityTree.write(after)))
+                    throw new AssertionError(target + " detached shared artwork");
+                return;
+            }
+        }
+        if (after.get("m_FileID").number() != 0) throw new AssertionError("Still using original " + target);
+        SerializedAssets output = model.files.get(model.materialFile);
+        long id = after.get("m_PathID").number();
+        boolean found = false, loaded = false;
+        for (SerializedAssets.Entry e : output.objects) {
+            if (e.type == 28 && e.id == id)
+                found = Arrays.equals(pixels, output.tree(e).get("image data").bytes);
+            if (e.type == 142)
+                for (UnityTree.Value ptr : output.tree(e).get("m_PreloadTable").array().children)
+                    loaded |= ptr.get("m_FileID").number() == 0 && ptr.get("m_PathID").number() == id;
+        }
+        if (!found || !loaded) throw new AssertionError(target + " missing custom art or preload");
+        for (SerializedAssets.Entry old : file.objects) if (old.type == 28 && old.id != id)
+            for (SerializedAssets.Entry e : output.objects) if (e.id == old.id && !Arrays.equals(file.raw(old), output.raw(e)))
+                throw new AssertionError(target + " edited another texture with the same name");
     }
 
     private static byte[] readManifest(InputStream in) throws Exception {

@@ -22,10 +22,34 @@ public final class FieldEncodingTest {
         at.setAccessible(true);
         return (int[])at.get(field);
     }
-    static byte[] patch(MasterTable m, byte[] data)throws Exception{
-        Method replace=MasterTable.class.getDeclaredMethod("replaceTable",String.class,byte[].class,byte[].class,int.class,Map.class);
-        replace.setAccessible(true);
-        return (byte[])replace.invoke(null,"CardResourceMaster",data,m.bytes,m.start,m.directory);
+    // Append a synthetic field table independently of the production encoder.
+    static byte[] patch(MasterTable m, byte[] data)throws IOException{
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        DataOutputStream out=new DataOutputStream(bytes);
+        int extra=data.length<15?0:1+(data.length-15)/255;
+        out.writeByte(0xdf);out.writeInt(m.directory.size());
+        for(Map.Entry<String,List<Number>> entry:m.directory.entrySet()){
+            byte[] name=entry.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            out.writeByte(0xdb);out.writeInt(name.length);out.write(name);
+            boolean fields=entry.getKey().equals("CardResourceMaster");
+            out.writeByte(0x92);
+            out.writeByte(0xd2);out.writeInt(fields?m.bytes.length-m.start:entry.getValue().get(0).intValue());
+            out.writeByte(0xd2);out.writeInt(fields?12+extra+data.length:entry.getValue().get(1).intValue());
+        }
+        out.write(m.bytes,m.start,m.bytes.length-m.start);
+        out.writeByte(0xc9);out.writeInt(6+extra+data.length);out.writeByte(99);
+        out.writeByte(0xd2);out.writeInt(data.length);
+        out.writeByte(Math.min(15,data.length)<<4);
+        for(int n=data.length-15;n>=0;n-=255)out.writeByte(Math.min(n,255));
+        out.write(data);
+        return bytes.toByteArray();
+    }
+    static byte[] checkedEncoding(MasterTable table)throws IOException{
+        ByteArrayOutputStream stream=new ByteArrayOutputStream();
+        table.encodeTo(stream);
+        byte[] encoded=table.encode();
+        check(Arrays.equals(encoded,stream.toByteArray()),"streaming output mismatch");
+        return encoded;
     }
     public static void main(String[] args)throws Exception{
         MasterTable base=new MasterTable(Files.readAllBytes(Paths.get(args[0])));
@@ -75,7 +99,7 @@ public final class FieldEncodingTest {
         out.write(before,p[4],before.length-p[4]);
         byte[] mixed=patch(base,bytes.toByteArray());
         MasterTable other=new MasterTable(mixed);
-        check(Arrays.equals(mixed,other.encode()),"unmodified table rewritten");
+        check(Arrays.equals(mixed,checkedEncoding(other)),"unmodified table rewritten");
         float[] original={.8f,.85f,0,0};
         check(Arrays.equals(original,other.resourceField(rid,0,true)),"mixed numeric types");
         float[] edit={.75f,.85f,.125f,0};
@@ -84,13 +108,17 @@ public final class FieldEncodingTest {
         check(copy.changedResourceFields().size()==1,"wrong edit count");
         other.setResourceField(rid,0,null);
         check(!other.fieldsEdited()&&Arrays.equals(other.encode(),mixed),"reset did not restore bytes");
-        MasterTable reread=new MasterTable(copy.encode());
+        MasterTable reread=new MasterTable(checkedEncoding(copy));
         check(Arrays.equals(edit,reread.resourceField(rid,0,false)),"readback mismatch");
         int[] q=positions(reread,rid);byte[] saved=raw(reread);
         check((saved[q[0]]&255)==0xcb&&(saved[q[1]]&255)==0xca&&(saved[q[2]]&255)==0xca&&saved[q[3]]==0,"type markers");
         check(Arrays.equals(Arrays.copyOf(before,p[0]),Arrays.copyOf(saved,q[0])),"touched prefix");
         check(Arrays.equals(Arrays.copyOfRange(before,p[4],before.length),Arrays.copyOfRange(saved,q[4],saved.length)),"touched next state");
-        copy.restoreCardFrom(base,base.catalogGroups.keySet().iterator().next());
+        long card=base.catalogGroups.keySet().iterator().next();
+        copy.rename(card,"Test-123");
+        MasterTable both=new MasterTable(checkedEncoding(copy));
+        check("Test-123".equals(both.name(card))&&Arrays.equals(edit,both.resourceField(rid,0,false)),"combined changes");
+        copy.restoreCardFrom(base,card);
         byte[] invalid=bytes.toByteArray();invalid[p[0]+14]=(byte)0xc0;
         MasterTable failed=new MasterTable(patch(base,invalid));
         try{failed.resourceField(rid,0,false);throw new AssertionError("nil slot accepted");}catch(IOException expected){}

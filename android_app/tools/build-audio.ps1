@@ -1,9 +1,9 @@
-param([string]$Sdk='D:/AndroidSdk',[string]$Go='')
+param([string]$Sdk='D:/AndroidSdk',[string]$Go='',[string]$Build='')
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 $workspace=Split-Path $root
 if(!$Go){$Go=Join-Path $workspace '.work/android-v1.1/toolchains/go/bin/go.exe'}
-$build=Join-Path $workspace '.work/android-v1.1/build'
+if(!$Build){$Build=Join-Path $workspace '.work/android-v1.1/build'}
 $clang=Join-Path $Sdk 'ndk/26.3.11579264/toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe'
 $sources=@('mdct','smallft','block','envelope','window','lsp','lpc','analysis','synthesis','psy','info','floor1','floor0','res0','mapping0','registry','codebook','sharedbook','lookup','bitrate','vorbisenc') | ForEach-Object {Join-Path $root "vendor/aotuv/lib/$_.c"}
 $sources+=@("$root/vendor/libogg/src/bitwise.c","$root/vendor/libogg/src/framing.c","$root/native/encode_audio.c")

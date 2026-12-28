@@ -5,28 +5,35 @@
 #include "astc.h"
 #include "backdrop.h"
 
-extern "C" JNIEXPORT jbyteArray JNICALL Java_com_atelier_android_StageResources_projectFaceRgb(
-        JNIEnv* env,jclass,jintArray input,jint w,jint h,jfloatArray matrix,jint size,jint face){
-    if(!input||!matrix||w<1||h<1||int64_t(w)*h>16000000||env->GetArrayLength(input)!=w*h||env->GetArrayLength(matrix)!=9||(size!=1024&&size!=2048)||face<0||face>5)return nullptr;
-    try{
-        std::vector<uint32_t> source(size_t(w)*h);env->GetIntArrayRegion(input,0,w*h,reinterpret_cast<jint*>(source.data()));
-        float basis[9];env->GetFloatArrayRegion(matrix,0,9,basis);for(float v:basis)if(!std::isfinite(v))return nullptr;
-        std::vector<uint8_t> rgb(size_t(size)*size*3);uint8_t pixel[4];for(int y=0;y<size;y++)for(int x=0;x<size;x++){backdrop::sample(source.data(),w,h,basis,face,size,x,y,pixel);size_t p=(size_t(y)*size+x)*3;for(int c=0;c<3;c++)rgb[p+c]=pixel[c];}
-        jbyteArray result=env->NewByteArray(rgb.size());if(result)env->SetByteArrayRegion(result,0,rgb.size(),reinterpret_cast<jbyte*>(rgb.data()));return result;
-    }catch(...){return nullptr;}
-}
-
-extern "C" JNIEXPORT jbyteArray JNICALL Java_com_atelier_android_StageResources_projectFaces(
-        JNIEnv* env,jclass,jintArray input,jint w,jint h,jfloatArray matrix,jint size,jboolean compatible){
-    if(!input||!matrix||w<1||h<1||int64_t(w)*h>16000000||env->GetArrayLength(input)!=w*h||env->GetArrayLength(matrix)!=9||(size!=1024&&size!=2048))return nullptr;
-    try{
-        std::vector<uint32_t> source(size_t(w)*h);env->GetIntArrayRegion(input,0,w*h,reinterpret_cast<jint*>(source.data()));
-        float basis[9];env->GetFloatArrayRegion(matrix,0,9,basis);for(float v:basis)if(!std::isfinite(v))return nullptr;
-        int faceBytes=compatible?size*size*4:size*size/2;jbyteArray result=env->NewByteArray(faceBytes*6);if(!result)return nullptr;
-        std::vector<uint8_t> pixels(faceBytes);
-        for(int i=0;i<6;i++){backdrop::face(source.data(),w,h,basis,i,size,compatible,pixels.data());env->SetByteArrayRegion(result,i*faceBytes,faceBytes,reinterpret_cast<jbyte*>(pixels.data()));if(env->ExceptionCheck())return nullptr;}
-        return result;
-    }catch(...){return nullptr;}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_atelier_android_StageResources_projectFace(
+        JNIEnv* env,jclass,jintArray input,jint w,jint h,jfloatArray matrix,jint size,jint face,
+        jboolean compatible,jint firstRow,jint rows,jobject output){
+    if(!input||!matrix||!output||w<1||h<1||int64_t(w)*h>16000000||
+       env->GetArrayLength(input)!=w*h||env->GetArrayLength(matrix)!=9||
+       (size!=1024&&size!=2048)||face<0||face>5||rows<4||rows>64||
+       firstRow<0||firstRow>size-rows||((firstRow|rows)&3))return JNI_FALSE;
+    const int channels=compatible?4:3;
+    if(env->GetDirectBufferCapacity(output)!=size*rows*channels)return JNI_FALSE;
+    auto* dst=static_cast<uint8_t*>(env->GetDirectBufferAddress(output));
+    if(!dst)return JNI_FALSE;
+    float basis[9];env->GetFloatArrayRegion(matrix,0,9,basis);
+    if(env->ExceptionCheck())return JNI_FALSE;
+    for(float v:basis)if(!std::isfinite(v))return JNI_FALSE;
+    // Borrow the input only for projection. No I/O, allocations or JNI calls while pinned.
+    void* raw=env->GetPrimitiveArrayCritical(input,nullptr);
+    if(!raw)return JNI_FALSE;
+    const auto* source=static_cast<const uint32_t*>(raw);
+    for(int y=firstRow;y<firstRow+rows;y++)for(int x=0;x<size;x++){
+        if(compatible)backdrop::sample(source,w,h,basis,face,size,x,y,dst);
+        else{
+            uint8_t pixel[4];
+            backdrop::sample(source,w,h,basis,face,size,x,y,pixel);
+            dst[0]=pixel[0];dst[1]=pixel[1];dst[2]=pixel[2];
+        }
+        dst+=channels;
+    }
+    env->ReleasePrimitiveArrayCritical(input,raw,JNI_ABORT);
+    return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT jintArray JNICALL Java_com_atelier_android_TextureBundle_decodeAstc(

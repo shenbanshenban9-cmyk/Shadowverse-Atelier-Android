@@ -1,0 +1,53 @@
+:root{--nav-ease:cubic-bezier(.22,1,.36,1)}
+.library .results-pane{overflow-x:hidden}
+/* A single WebView entrance also covers the shelf. Keep its restored cards still. */
+body .ms-shell .ms-track article,body .ms-shell .ms-hero>img{animation:none}
+body .ms-shell .ms-switch::before,.settings .backup-more summary::after,
+body .switch input::after,body #wp-editor .wp-motion input::before,
+body .ms-rows .ms-track button.ms-power i::after{
+ transition:transform .28s var(--nav-ease)
+}
+@keyframes nav-sheet{from{opacity:.52;transform:translateY(14px) scale(.982)}}
+@keyframes nav-push{from{opacity:.76;transform:translateX(24px)}}
+@keyframes nav-disclose{from{opacity:.58;transform:translateY(-5px)}}
+@keyframes nav-fade{from{opacity:0}}
+@media(prefers-reduced-motion:no-preference){
+ :root:not([data-reduced-motion]) body button,
+ :root:not([data-reduced-motion]) body #wp-editor button,
+ :root:not([data-reduced-motion]) body .ms-shell button{
+  transition:transform .28s var(--nav-ease),opacity .15s ease-out,background-color .17s ease-out,color .17s,border-color .17s
+ }
+ :root:not([data-reduced-motion]) body button:enabled:active,
+ :root:not([data-reduced-motion]) body #wp-editor button:enabled:active,
+ :root:not([data-reduced-motion]) body .ms-shell button:enabled:active{
+  transform:scale(.98);opacity:.88;transition-duration:90ms
+ }
+ dialog[open]:not(#card-workshop,.fs-studio){animation:nav-sheet .3s var(--nav-ease)}
+ dialog[open]:not(#card-workshop)::backdrop{animation:nav-fade .19s ease-out}
+ dialog.fs-studio[open]{animation:nav-push .3s var(--nav-ease)}
+ .settings .backup-more[open]>:not(summary),.ld-picker[open] .ld-pop{
+  animation:nav-disclose .23s var(--nav-ease)
+ }
+}
+/* The drawer closes immediately for hit testing. Its exit never blocks Back. */
+@media(max-width:720px),(orientation:portrait),(orientation:landscape) and (max-height:520px){
+ body.library .layout .filters,body.library .layout .shade{
+  display:block;position:fixed;visibility:hidden;pointer-events:none;
+  transition:visibility 0s linear .2s,transform .2s cubic-bezier(.35,0,.4,1),opacity .18s ease-out
+ }
+ body.library .layout .filters{transform:translateX(-102%);z-index:7}
+ body.library .layout .shade{inset:0;z-index:6;background:#14233e57;opacity:0}
+ body.library .layout .filters.open,body.library .layout .shade.open{
+  visibility:visible;pointer-events:auto;transform:none;opacity:1;
+  transition:transform .3s var(--nav-ease),opacity .2s ease-out
+ }
+}
+html[data-reduced-motion] *,html[data-reduced-motion] *::before,html[data-reduced-motion] *::after,
+html[data-reduced-motion] dialog::backdrop{
+ animation:none!important;transition:none!important;scroll-behavior:auto!important
+}
+html[data-reduced-motion] body button:active{transform:none!important}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after,dialog::backdrop{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+ body button:active{transform:none!important}
+}

@@ -19,7 +19,12 @@ final class Diagnostics {
         Diagnostics now=active;if(now!=null)now.record("DEBUG","texture","开始解码 texture="+name+"; width="+width+"; height="+height+"; format="+format+"; bytes="+bytes,null);
     }
     void foreground(boolean active){context.getSharedPreferences("diagnostic-session",0).edit().putBoolean("foreground",active).putString(active?"last_start":"last_normal_stop",OffsetDateTime.now().toString()).apply();}
-    static String redact(String text){return text.replaceAll("(?i)((?:token|password|authorization|secret|cookie)[\\\"'\\s:=]+)[^\\s,;\\\"']+","$1[REDACTED]").replaceAll("(?i)(/storage/emulated/)[0-9]+/","$1[USER]/").replaceAll("(?i)(https?://[^?\\s]+)\\?[^\\s]+","$1?[REDACTED]");}
+    static String redact(String text){
+        if(!BuildInfo.WORKSHOP_TEST_CODE.isEmpty())text=text.replace(BuildInfo.WORKSHOP_TEST_CODE,"[REDACTED]");
+        text=text.replaceAll("ws1_[a-f0-9]{64}","[REDACTED]")
+            .replaceAll("(?i)((?:username|emailCode|email|captchaId|captchaCode|recoveryCode|newPassword|password)[\"'\\s:=]+)[^,;\\r\\n\"']+","$1[REDACTED]");
+        return text.replaceAll("(?i)((?:x-atelier-test|token|password|authorization|secret|cookie)[\\\"'\\s:=]+)[^\\s,;\\\"']+","$1[REDACTED]").replaceAll("(?i)(/storage/emulated/)[0-9]+/","$1[USER]/").replaceAll("(?i)(https?://[^?\\s]+)\\?[^\\s]+","$1?[REDACTED]");
+    }
     synchronized String record(String level,String module,String message,Throwable error){
         String id=UUID.randomUUID().toString().substring(0,12);
         try{
@@ -55,9 +60,12 @@ final class Diagnostics {
         }catch(Exception e){record("WARN","diagnostics","无法读取系统退出堆栈",e);}return text.toString();
     }
     JSONObject environment()throws Exception{
-        android.content.pm.PackageInfo info=context.getPackageManager().getPackageInfo(context.getPackageName(),0);ActivityManager.MemoryInfo mem=new ActivityManager.MemoryInfo();((ActivityManager)context.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(mem);StatFs disk=new StatFs(context.getFilesDir().getPath());
+        android.content.pm.PackageInfo info=context.getPackageManager().getPackageInfo(context.getPackageName(),0);ActivityManager.MemoryInfo mem=new ActivityManager.MemoryInfo();ActivityManager am=(ActivityManager)context.getSystemService(Context.ACTIVITY_SERVICE);am.getMemoryInfo(mem);StatFs disk=new StatFs(context.getFilesDir().getPath());
         String shizuku="not-installed";try{shizuku=context.getPackageManager().getPackageInfo("moe.shizuku.privileged.api",0).versionName;}catch(Exception ignored){}
-        return new JSONObject().put("app","影之工坊").put("version",info.versionName).put("build",BuildInfo.ID).put("version_code",info.versionCode).put("os","Android "+Build.VERSION.RELEASE).put("sdk",Build.VERSION.SDK_INT).put("abis",new JSONArray(Arrays.asList(Build.SUPPORTED_ABIS))).put("device",Build.MANUFACTURER+" "+Build.MODEL).put("locale",Locale.getDefault().toLanguageTag()).put("runtime",System.getProperty("java.vm.name")+" "+System.getProperty("java.vm.version")).put("cpu",Build.HARDWARE).put("cpu_count",Runtime.getRuntime().availableProcessors()).put("memory_total",mem.totalMem).put("memory_available",mem.availMem).put("heap_limit",Runtime.getRuntime().maxMemory()).put("disk_available",disk.getAvailableBytes()).put("install_path",context.getApplicationInfo().sourceDir).put("mode","Android/Shizuku/CN").put("shizuku_version",shizuku).put("previous_unclean_foreground_exit",previousUnclean).put("last_normal_stop",context.getSharedPreferences("diagnostic-session",0).getString("last_normal_stop","")).put("session",session).put("historical_process_exits",historicalExits());
+        return new JSONObject().put("app","影之工坊").put("version",info.versionName).put("build",BuildInfo.ID).put("version_code",info.versionCode).put("os","Android "+Build.VERSION.RELEASE).put("sdk",Build.VERSION.SDK_INT).put("abis",new JSONArray(Arrays.asList(Build.SUPPORTED_ABIS))).put("device",Build.MANUFACTURER+" "+Build.MODEL).put("locale",Locale.getDefault().toLanguageTag()).put("runtime",System.getProperty("java.vm.name")+" "+System.getProperty("java.vm.version")).put("cpu",Build.HARDWARE).put("cpu_count",Runtime.getRuntime().availableProcessors()).put("memory_total",mem.totalMem).put("memory_available",mem.availMem).put("heap_limit",Runtime.getRuntime().maxMemory())
+            .put("memory_class_mb",am.getMemoryClass()).put("large_memory_class_mb",am.getLargeMemoryClass())
+            .put("large_heap_requested",(info.applicationInfo.flags&android.content.pm.ApplicationInfo.FLAG_LARGE_HEAP)!=0)
+            .put("disk_available",disk.getAvailableBytes()).put("install_path",context.getApplicationInfo().sourceDir).put("mode","Android/Shizuku/CN").put("shizuku_version",shizuku).put("previous_unclean_foreground_exit",previousUnclean).put("last_normal_stop",context.getSharedPreferences("diagnostic-session",0).getString("last_normal_stop","")).put("session",session).put("historical_process_exits",historicalExits());
     }
     synchronized void export(OutputStream output,String description,JSONObject state)throws Exception{
         try(ZipOutputStream zip=new ZipOutputStream(output)){

@@ -34,6 +34,7 @@ final class AtelierWall {
     private static boolean bright(int color){
         return .2126*Color.red(color)+.7152*Color.green(color)+.0722*Color.blue(color)>145;
     }
+    @JavascriptInterface public boolean reducedMotion(){return !android.animation.ValueAnimator.areAnimatorsEnabled();}
     @JavascriptInterface public void tint(int top,int bottom){
         activity.runOnUiThread(()->{
             if(activity.isDestroyed()||activity.isFinishing())return;

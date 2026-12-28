@@ -93,21 +93,29 @@ class BundleArchive {
         writeTo(new OutputStream(){int pos;public void write(int b){result[pos++]=(byte)b;}public void write(byte[] b,int off,int len){System.arraycopy(b,off,result,pos,len);pos+=len;}});return result;
     }
     void writeTo(OutputStream target)throws IOException{
+        Map<String,Integer> sizes=new LinkedHashMap<>();
+        for(Map.Entry<String,byte[]> e:files.entrySet())sizes.put(e.getKey(),e.getValue().length);
+        writeHeader(target,prefix,headerEnd,sizes,flags);
+        for(byte[] b:files.values())target.write(b);
+    }
+    static void writeHeader(OutputStream target,byte[] prefix,int headerEnd,
+                            Map<String,Integer> sizes,Map<String,Integer> flags)throws IOException{
         int length=0;
-        for(byte[] b:files.values())length+=b.length;
+        for(int n:sizes.values()){
+            if(n<0||n>Integer.MAX_VALUE-length)throw new IOException("资源包过大");
+            length+=n;
+        }
         ByteArrayOutputStream dir=new ByteArrayOutputStream();
         DataOutputStream index=new DataOutputStream(dir);
         index.write(new byte[16]);index.writeInt(1);index.writeInt(length);index.writeInt(length);index.writeShort(0);
-        index.writeInt(files.size());int offset=0;
-        for(Map.Entry<String,byte[]> e:files.entrySet()){
-            index.writeLong(offset);index.writeLong(e.getValue().length);index.writeInt(flags.get(e.getKey()));
-            index.write(e.getKey().getBytes(StandardCharsets.UTF_8));index.writeByte(0);offset+=e.getValue().length;
+        index.writeInt(sizes.size());int offset=0;
+        for(Map.Entry<String,Integer> e:sizes.entrySet()){
+            index.writeLong(offset);index.writeLong(e.getValue());index.writeInt(flags.get(e.getKey()));
+            index.write(e.getKey().getBytes(StandardCharsets.UTF_8));index.writeByte(0);offset+=e.getValue();
         }
         int head=headerEnd,start=align(head+dir.size(),16);
-        DataOutputStream out=new DataOutputStream(target);out.write(prefix);out.writeLong(start+length);
+        DataOutputStream out=new DataOutputStream(target);out.write(prefix);out.writeLong((long)start+length);
         out.writeInt(dir.size());out.writeInt(dir.size());out.writeInt(0x240);
         out.write(new byte[head-prefix.length-20]);dir.writeTo(out);out.write(new byte[start-head-dir.size()]);
-        for(byte[] b:files.values())out.write(b);
-
     }
 }

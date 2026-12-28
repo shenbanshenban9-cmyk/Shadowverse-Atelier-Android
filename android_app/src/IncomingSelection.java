@@ -46,18 +46,31 @@ final class IncomingSelection {
             if(!keep("cards-"+target,take)){it.remove();map.remove(art);}
         }
         if(edits.getJSONObject("fields").length()!=0)throw new IOException("不支持的跨端取景格式");
+        JSONObject receipt=out.optJSONObject("workshopReceipt");
+        if(out.optBoolean("workshop")&&receipt!=null){
+            JSONObject cards=receipt.getJSONObject("cards");
+            for(Iterator<String> it=cards.keys();it.hasNext();){
+                String key="cards-"+it.next();
+                if(!owners.contains(key)||wanted.contains(key)!=take)it.remove();
+            }
+        }
         out.put("count",take?wanted.size():owners.size()-wanted.size());
         return out;
     }
     void saveRemainder(ZipFile source,File file)throws Exception{
         Set<String> paths=new LinkedHashSet<>();JSONArray rows=remaining.getJSONArray("resources");
         for(int i=0;i<rows.length();i++)paths.add(rows.getJSONObject(i).getString("file"));
-        for(Iterator<String> it=remaining.getJSONObject("edits").getJSONObject("stages").keys();it.hasNext();)paths.add("stages/"+it.next()+".png");
+        for(Iterator<String> it=remaining.getJSONObject("edits").getJSONObject("stages").keys();it.hasNext();){
+            String key=it.next();
+            paths.add("stages/"+key+".png");
+            String preview="stages/"+key+"-preview.png";
+            if(source.getEntry(preview)!=null)paths.add(preview);
+        }
         try(ZipOutputStream zip=new ZipOutputStream(new FileOutputStream(file))){
             byte[] buf=new byte[65536];long total=0;
             for(String path:paths){
                 ZipEntry entry=source.getEntry(path);
-                if(!path.matches("payload/[0-9]+|stages/[0-9]+[.]png")||entry==null||entry.getSize()<0||entry.getSize()>192L*1024*1024)throw new IOException("模组内容无效");
+                if(!path.matches("payload/[0-9]+|stages/[0-9]+(-preview)?[.]png")||entry==null||entry.getSize()<0||entry.getSize()>192L*1024*1024)throw new IOException("模组内容无效");
                 zip.putNextEntry(new ZipEntry(path));
                 try(InputStream in=source.getInputStream(entry)){
                     int n;while((n=in.read(buf))!=-1){total+=n;if(total>2147483648L)throw new IOException("模组过大");zip.write(buf,0,n);}

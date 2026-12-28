@@ -1,8 +1,12 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><link rel="stylesheet" href="wallpaper.css"><script defer src="wallpaper.js"></script><meta name="viewport" content="width=device-width, initial-scale=1">
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><link rel="stylesheet" href="navigation.css"><script defer src="navigation.js"></script><link rel="stylesheet" href="wallpaper.css"><script defer src="wallpaper.js"></script><meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="hero/spine-player.min.css"><script src="hero/spine-player.min.js"></script>
-<link rel="stylesheet" href="mobile.css"><body class="home">
-<main><header><span class="brand">影之工坊</span><button class="settings" style="margin-left:auto;margin-right:6px" onclick="location.href='https://atelier.invalid/mods'">模组管理器</button><button class="settings"  onclick="location.href='https://atelier.invalid/settings'">设置</button></header>
+<link rel="stylesheet" href="mobile.css"><link rel="stylesheet" href="workshop.css"><body class="home">
+<main><header><span class="brand">影之工坊</span><button class="settings" onclick="location.href='https://atelier.invalid/settings'">设置</button></header>
 <section><div class="wordmark"><small>SHADOWVERSE<br>ATELIER</small><h1>影之<br>工坊</h1></div><div class="hero" id="leader"></div></section>
+<nav class="home-actions">
+    <button type="button" class="ws-launch ws-portal" onclick="location.href='https://atelier.invalid/workshop'"><span class="ws-pack" aria-hidden="true"><i></i><i></i><i></i></span><span class="ws-name">卡牌创意工坊<span aria-hidden="true">CARD WORKSHOP</span></span><svg class="ws-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+    <button type="button" class="ws-launch ws-manager" onclick="location.href='https://atelier.invalid/mods'"><span class="ws-folder" aria-hidden="true"><i></i><i></i></span><span class="ws-name">模组管理器<span aria-hidden="true">MOD MANAGER</span></span><svg class="ws-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+</nav>
 <nav class="entries">
 <button class="entry cards" onclick="location.href='https://atelier.invalid/cards'"><span>卡牌藏馆</span></button>
 <button class="entry stages" onclick="location.href='https://atelier.invalid/background'"><span>战斗背景</span></button>
@@ -32,7 +36,7 @@ function syncMotion(){
   }catch(_){hero.classList.add('failed');}
  }
  if(!player||!hero.classList.contains('ready'))return;
- if(motion.matches||document.hidden)player.pause();else player.play();
+ if(motion.matches||document.documentElement.hasAttribute('data-reduced-motion')||document.hidden)player.pause();else player.play();
 }
 window.addEventListener('workshop-home-motion',syncMotion);
 document.addEventListener('visibilitychange',syncMotion);

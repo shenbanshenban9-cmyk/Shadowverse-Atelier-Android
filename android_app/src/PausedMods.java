@@ -10,10 +10,20 @@ import org.json.*;
 /** Local to one game profile. Only edited files are retained, never another copy of the backups. */
 final class PausedMods {
     private final File root;
-    PausedMods(File channel){root=new File(channel,"disabled-mods-v1");}
+    private final String version;
+    private final long card;
+    PausedMods(File channel){root=new File(channel,"disabled-mods-v1");version=null;card=0;}
+    /** Immutable named snapshots use precisely the same validated format as a suspended mod. */
+    PausedMods(File channel,long card,String version)throws IOException{
+        File versions=new File(channel,"mod-versions-v1");
+        if(card<=0||version==null||!version.matches("[0-9a-f]{32}")||Files.isSymbolicLink(versions.toPath()))
+            throw new IOException("卡牌版本无效");
+        root=new File(versions,Long.toString(card));this.card=card;this.version=version;
+    }
     File folder(long owner)throws IOException{
-        if(owner==0||owner==Long.MIN_VALUE)throw new IOException("模组编号无效");
-        File dir=new File(root,Long.toString(owner));
+        if(owner==0||owner==Long.MIN_VALUE||version!=null&&owner!=card||Files.isSymbolicLink(root.toPath()))
+            throw new IOException("模组编号无效");
+        File dir=new File(root,version==null?Long.toString(owner):version);
         if(Files.isSymbolicLink(dir.toPath()))throw new IOException("停用存档路径无效");
         return dir;
     }
@@ -63,6 +73,9 @@ final class PausedMods {
     }
     JSONObject read(long owner)throws Exception{return readAt(folder(owner),owner);}
     void save(long owner,JSONObject pack,AppliedResources source,File stage,byte[] preview)throws Exception{
+        save(owner,pack,source,stage,preview,null);
+    }
+    void save(long owner,JSONObject pack,AppliedResources source,File stage,byte[] preview,File paused)throws Exception{
         File dest=folder(owner);
         if(dest.exists())throw new IOException("已有同一资源的停用版本，请先处理该记录");
         Files.createDirectories(root.toPath());
@@ -72,11 +85,13 @@ final class PausedMods {
             for(int i=0;i<rows.length();i++){
                 JSONObject entry=rows.getJSONObject(i);
                 File target=blob(tmp,i);
-                linkOrCopy(source.blob(entry),target);
+                linkOrCopy(paused==null?source.blob(entry):blob(paused,i),target);
                 if(!entry.getString("sha256").equals(digest(new FileInputStream(target))))
                     throw new IOException("模组暂存校验失败，未停用");
             }
             if(preview!=null&&preview.length>0)Files.write(new File(tmp,"cover.png").toPath(),preview);
+            else if(paused!=null&&new File(paused,"cover.png").isFile())
+                linkOrCopy(new File(paused,"cover.png"),new File(tmp,"cover.png"));
             if(stage!=null&&stage.isFile()){
                 File image=new File(tmp,"stage.png");
                 Files.copy(stage.toPath(),image.toPath());

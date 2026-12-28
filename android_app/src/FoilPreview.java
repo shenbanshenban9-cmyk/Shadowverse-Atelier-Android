@@ -27,6 +27,14 @@ final class FoilPreview {
         if(index!=0){List<String> external=files.get(materialFile).externals;if(index<1||index>external.size())throw new IOException("闪卡贴图引用越界");file=external.get(index-1);file=file.substring(file.lastIndexOf('/')+1);}
         SerializedAssets data=files.get(file);if(data==null)throw new IOException("闪卡贴图依赖未下载");for(SerializedAssets.Entry e:data.objects)if(e.id==id&&e.type==28)return new String[]{file,data.tree(e).get("m_Name").text,Long.toString(e.id)};throw new IOException("闪卡贴图引用不存在");
     }
+    private boolean customColors;
+    private float rgb(UnityTree.Value color,String channel,boolean linearize)throws Exception{
+        float value=finite(color.get(channel).decimal(),0);
+        return linearize?FoilRecipe.shaderRgb(value):value;
+    }
+    private float previewRgb(UnityTree.Value color,String channel)throws Exception{
+        return rgb(color,channel,customColors)*(customColors?2f:1f);
+    }
     private String image(String slot,UnityTree.Value tint)throws Exception{return image(slot,tint,384);}
     private String image(String slot,UnityTree.Value tint,int limit)throws Exception{
         return image(texture(slot),tint,limit,bundle.encode());
@@ -44,7 +52,7 @@ final class FoilPreview {
             try{resized=Bitmap.createScaledBitmap(original,w,h,true);}
             finally{original.recycle();}
         }
-        try{if(tint!=null){if(!resized.isMutable()){Bitmap mutable=resized.copy(Bitmap.Config.ARGB_8888,true);resized.recycle();resized=mutable;}int[] pixels=new int[w*h];resized.getPixels(pixels,0,w,0,0,w,h);float r=tint.get("r").decimal(),g=tint.get("g").decimal(),b=tint.get("b").decimal();for(int i=0;i<pixels.length;i++){int c=pixels[i];pixels[i]=(c&0xff000000)|Math.min(255,Math.max(0,Math.round(((c>>>16)&255)*r)))<<16|Math.min(255,Math.max(0,Math.round(((c>>>8)&255)*g)))<<8|Math.min(255,Math.max(0,Math.round((c&255)*b)));}resized.setPixels(pixels,0,w,0,0,w,h);}
+        try{if(tint!=null){if(!resized.isMutable()){Bitmap mutable=resized.copy(Bitmap.Config.ARGB_8888,true);resized.recycle();resized=mutable;}int[] pixels=new int[w*h];resized.getPixels(pixels,0,w,0,0,w,h);float r=previewRgb(tint,"r"),g=previewRgb(tint,"g"),b=previewRgb(tint,"b");for(int i=0;i<pixels.length;i++){int c=pixels[i];pixels[i]=(c&0xff000000)|Math.min(255,Math.max(0,Math.round(((c>>>16)&255)*r)))<<16|Math.min(255,Math.max(0,Math.round(((c>>>8)&255)*g)))<<8|Math.min(255,Math.max(0,Math.round((c&255)*b)));}resized.setPixels(pixels,0,w,0,0,w,h);}
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();resized.compress(Bitmap.CompressFormat.PNG,100,bytes);return "data:image/png;base64,"+Base64.encodeToString(bytes.toByteArray(),Base64.NO_WRAP);
         }finally{resized.recycle();}
     }
@@ -52,11 +60,12 @@ final class FoilPreview {
         return new JSONArray().put(finite(v.get(a).decimal(),0)).put(finite(v.get(b).decimal(),0));
     }
     JSONObject preview()throws Exception{
+        customColors=FoilRecipe.installed(this)!=null;
         JSONArray layers=new JSONArray(),distortion=new JSONArray();Set<String> keywords=new HashSet<>();UnityTree.Value valid=material.optional("m_ValidKeywords");if(valid!=null)for(UnityTree.Value v:valid.array().children)keywords.add(v.text);
         for(String slot:new TreeSet<>(slots.keySet()))if(slot.matches("_(Front|Back|Middle)[0-9]+Tex")&&exists(slot)){
             String key=slot.substring(0,slot.length()-3),required=key.startsWith("_Middle")?Integer.parseInt(key.substring(7))<=2?"USE_MIDDLE1_2":"USE_MIDDLE3_4":key.matches("_(Back|Front)[34]")?key.startsWith("_Back")?"USE_BACK3_4":"USE_FRONT3_4":null;
             if(valid!=null&&required!=null&&!keywords.contains(required))continue;UnityTree.Value env=slots.get(slot),color=colors.get(key+"Color");
-            layers.put(new JSONObject().put("kind",key).put("image",image(slot,color)).put("u",value(key+"ScrollU",0)).put("v",value(key+"ScrollV",0)).put("rotation",value(key+"Rotate",0)).put("angle",value(key+"ScrollAngle",0)).put("offset",vector(env.get("m_Offset"),"x","y")).put("scale",vector(env.get("m_Scale"),"x","y")).put("flash",(valid==null||keywords.contains("USE_FLASH"))&&value(key+"_Flash",0)!=0).put("speed",value(key+"FlashSpeed",1)).put("minimum",value(key+"FlashMin",0)).put("maximum",value(key+"FlashMax",1)).put("spiral",value(key+"Spiral",0)).put("warp",(int)value(key+"_Distortion",0)).put("motion",(int)value(key+"_MoveType",1)).put("fixed",value(key+"FixedRotate",0)).put("blend",(int)value(key+"_RenderType",1)).put("alpha",color==null?1:finite(color.get("a").decimal(),1)));
+            layers.put(new JSONObject().put("kind",key).put("image",image(slot,color)).put("u",value(key+"ScrollU",0)).put("v",value(key+"ScrollV",0)).put("rotation",value(key+"Rotate",0)).put("angle",value(key+"ScrollAngle",0)).put("offset",vector(env.get("m_Offset"),"x","y")).put("scale",vector(env.get("m_Scale"),"x","y")).put("flash",(valid==null||keywords.contains("USE_FLASH"))&&value(key+"_Flash",0)!=0).put("speed",value(key+"FlashSpeed",1)).put("minimum",value(key+"FlashMin",0)).put("maximum",value(key+"FlashMax",1)).put("spiral",value(key+"Spiral",0)).put("warp",(int)value(key+"_Distortion",0)).put("motion",(int)value(key+"_MoveType",1)).put("fixed",value(key+"FixedRotate",0)).put("blend",(int)value(key+"_RenderType",1)).put("alpha",color==null||(customColors&&value(key+"_RenderType",1)!=3)?1:finite(color.get("a").decimal(),1)));
         }
         for(int i=1;i<=2;i++){String key="_Distortion"+i,slot=key+"Tex";if(!exists(slot)||valid!=null&&!keywords.contains("USE_DISTORTION"+i)){distortion.put(JSONObject.NULL);continue;}UnityTree.Value env=slots.get(slot);distortion.put(new JSONObject().put("image",image(slot,null)).put("radial",texture(slot)[1].toLowerCase(Locale.ROOT).contains("_ring")).put("scale",vector(env.get("m_Scale"),"x","y")).put("offset",vector(env.get("m_Offset"),"x","y")).put("u",value(key+"ScrollU",0)).put("v",value(key+"ScrollV",0)).put("angle",value(key+"ScrollAngle",0)).put("rotation",value(key+"Rotate",0)).put("motion",(int)value(key+"_MoveType",1)).put("fixed",0).put("spiral",value(key+"Spiral",0)).put("intensity",new JSONArray().put(value(key+"IntensityU",0)).put(value(key+"IntensityV",0))));}
         return new JSONObject().put("layers",layers).put("distortion",distortion).put("mask",exists("_MaskTex")?image("_MaskTex",null):JSONObject.NULL).put("secondary",exists("_MaskTexSub")?image("_MaskTexSub",null):JSONObject.NULL);
@@ -79,13 +88,15 @@ final class FoilPreview {
     // Unity may leave NaN offsets on unused maps. A single such field would
     // otherwise invalidate the entire JSON object sent to the WebView.
     JSONObject nativeValues()throws Exception{
+        boolean custom=FoilRecipe.installed(this)!=null;
         JSONObject values=new JSONObject();
         for(String key:floats.keySet())values.put(key,new JSONArray().put(value(key,0)));
         for(String key:colors.keySet()){
             UnityTree.Value c=colors.get(key);
+            boolean layer=custom&&key.matches("_(Back|Middle|Front)[1-4]Color");
             values.put(key,new JSONArray()
-                .put(finite(c.get("r").decimal(),0)).put(finite(c.get("g").decimal(),0))
-                .put(finite(c.get("b").decimal(),0)).put(finite(c.get("a").decimal(),1)));
+                .put(rgb(c,"r",layer)).put(rgb(c,"g",layer))
+                .put(rgb(c,"b",layer)).put(finite(c.get("a").decimal(),1)));
         }
         for(String key:slots.keySet()){
             if(!key.equals("_MainTex")&&!exists(key))continue;

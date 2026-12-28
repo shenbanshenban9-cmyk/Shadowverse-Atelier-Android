@@ -45,6 +45,23 @@ final class UnityTree {
     static Value read(Node schema,byte[] raw)throws IOException{
         return read(schema,raw,Collections.emptyMap());
     }
+    // Locate the length field through the embedded schema, without decoding the old pixels.
+    static int imageLengthOffset(Node schema,byte[] prefix,Map<List<String>,Node> refs)throws IOException{
+        if(schema==null)throw new IOException("天空盒缺少类型树");
+        ByteBuffer in=ByteBuffer.wrap(prefix).order(ByteOrder.LITTLE_ENDIAN);
+        try{
+            for(Node child:schema.children){
+                if(child.name.equals("image data")){
+                    if(in.remaining()<4||!(child.type.equals("TypelessData")||
+                        (child.type.equals("Array")&&child.children.size()==2&&child.children.get(1).size==1)))
+                        throw new IOException("天空盒像素格式异常");
+                    return in.position();
+                }
+                read(child,in,1,refs);
+            }
+        }catch(BufferUnderflowException|IllegalArgumentException e){throw new IOException("天空盒字段越界",e);}
+        throw new IOException("天空盒缺少像素");
+    }
     static Value read(Node schema,byte[] raw,Map<List<String>,Node> refs)throws IOException{
         if(schema==null)throw new IOException("此资源不含可编辑类型树");ByteBuffer in=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
         try{Value value=read(schema,in,0,refs);if(in.remaining()!=0)throw new IOException("资源类型树与数据长度不一致："+schema.type+"，剩余 "+in.remaining());return value;}

@@ -27,7 +27,7 @@ final class MaterialResources {
     }
     private static byte[] replacement(HomeResources.Source source,String target,String donor,TextureBundle main,boolean custom)throws Exception{
         // Same strategy as desktop foil.replacement: retain target container, material ID and main pointer.
-        if(target.equals(donor)&&main==null)return donorBundle(source,target,donor,null);
+        if(!custom&&target.equals(donor)&&main==null)return donorBundle(source,target,donor,null);
         byte[] raw=source.original(target);TextureBundle.crypt(raw,source.key(),source.seed(target));BundleArchive targetBundle=new BundleArchive(raw);
         byte[] donorBytes=donorBundle(source,donor,donor,null);TextureBundle.crypt(donorBytes,source.key(),source.seed(donor));BundleArchive donorArchive=new BundleArchive(donorBytes);
         String targetFile=null,donorFile=null;SerializedAssets dst=null,src=null;long targetId=0,sourceId=0;
@@ -37,6 +37,30 @@ final class MaterialResources {
         SerializedAssets.Entry targetEntry=null,sourceEntry=null;for(SerializedAssets.Entry e:dst.objects)if(e.id==targetId)targetEntry=e;for(SerializedAssets.Entry e:src.objects)if(e.id==sourceId)sourceEntry=e;
         UnityTree.Value targetMat=dst.tree(targetEntry),sourceMat=src.tree(sourceEntry),mainPointer=null;
         for(UnityTree.Value p:targetMat.get("m_SavedProperties").get("m_TexEnvs").array().children)if(p.get("first").text.equals("_MainTex"))mainPointer=p.get("second").get("m_Texture");if(mainPointer==null)throw new IOException("目标材质没有主图引用");
+        String localMain=null;
+        if(main!=null){
+            int index=(int)mainPointer.get("m_FileID").number();
+            long path=mainPointer.get("m_PathID").number();
+            if(index<0||index>dst.externals.size()||path==0)throw new IOException("目标闪卡主图引用无效");
+            String file=index==0?targetFile:dst.externals.get(index-1);
+            file=file.substring(file.lastIndexOf('/')+1);
+            if(targetBundle.files.containsKey(file))localMain=file;
+            else if(custom&&!main.files.containsKey(file)){
+                // Some alternate foils load a different CAB from their normal face.
+                // Only a user replacement should override that separate artwork.
+                dst=FoilRecipe.embedTexture(dst,main,"AtelierMain_"+targetId);
+                long local=dst.objects.get(dst.objects.size()-1).id;
+                mainPointer.get("m_FileID").number(0);mainPointer.get("m_PathID").number(local);
+                for(SerializedAssets.Entry entry:dst.objects)if(entry.type==142){
+                    UnityTree.Value bundle=dst.tree(entry),table=bundle.optional("m_PreloadTable");
+                    if(table!=null)for(UnityTree.Value ptr:table.array().children)
+                        if(ptr.get("m_FileID").number()==index&&ptr.get("m_PathID").number()==path){
+                            ptr.get("m_FileID").number(0);ptr.get("m_PathID").number(local);
+                        }
+                    dst.save(entry,bundle);
+                }
+            }
+        }
         UnityTree.Value shader=sourceMat.get("m_Shader");int shaderFile=(int)shader.get("m_FileID").number();if(shaderFile<1||shaderFile>src.externals.size())throw new IOException("来源使用私有着色器，未写入更改");String shaderPath=src.externals.get(shaderFile-1);int targetShader=0;for(int i=0;i<dst.externals.size();i++)if(dst.externals.get(i).equalsIgnoreCase(shaderPath))targetShader=i+1;if(targetShader==0){dst=new SerializedAssets(dst.appendExternal(src.externalRecords.get(shaderFile-1)));targetShader=dst.externals.size();}shader.get("m_FileID").number(targetShader);
         for(UnityTree.Value pair:sourceMat.get("m_SavedProperties").get("m_TexEnvs").array().children){UnityTree.Value pointer=pair.get("second").get("m_Texture");if(pair.get("first").text.equals("_MainTex")){pointer.get("m_FileID").number(mainPointer.get("m_FileID").number());pointer.get("m_PathID").number(mainPointer.get("m_PathID").number());continue;}
             if(custom&&!pair.get("first").text.equals("_MaskTex")){
@@ -45,7 +69,11 @@ final class MaterialResources {
             long id=pointer.get("m_PathID").number();if(id==0)continue;if(pointer.get("m_FileID").number()!=0)throw new IOException("来源特效贴图未内嵌");SerializedAssets.Entry texture=null;for(SerializedAssets.Entry e:src.objects)if(e.id==id&&e.type==28)texture=e;if(texture==null)throw new IOException("来源特效贴图缺失");UnityTree.Value textureCopy=src.tree(texture);UnityTree.Value stream=textureCopy.optional("m_StreamData");if(stream!=null&&stream.get("size").number()>0){String streamPath=stream.get("path").text;byte[] pixels=donorArchive.files.get(streamPath.substring(streamPath.lastIndexOf('/')+1));long offset=stream.get("offset").number(),length=stream.get("size").number();if(pixels==null||offset<0||length<0||offset>pixels.length-length)throw new IOException("来源闪卡像素流缺失，未写入更改");textureCopy.get("image data").bytes=Arrays.copyOfRange(pixels,(int)offset,(int)(offset+length));stream.get("path").text="";stream.get("size").number(0);stream.get("offset").number(0);}textureCopy.get("m_Name").text+="_atelier_"+UUID.randomUUID().toString().replace("-","");dst=new SerializedAssets(dst.appendTexture(src,texture,UnityTree.write(textureCopy)));pointer.get("m_FileID").number(0);pointer.get("m_PathID").number(dst.objects.get(dst.objects.size()-1).id);}
         for(String field:new String[]{"m_Shader","m_SavedProperties","m_ValidKeywords","m_InvalidKeywords","m_ShaderKeywords","disabledShaderPasses","m_CustomRenderQueue","m_LightmapFlags","m_EnableInstancingVariants","m_DoubleSidedGI"}){UnityTree.Value from=sourceMat.optional(field),to=targetMat.optional(field);if(from!=null&&to!=null){int index=targetMat.children.indexOf(to);targetMat.children.set(index,UnityTree.read(to.node,UnityTree.write(from)));}}
         for(SerializedAssets.Entry e:dst.objects)if(e.id==targetId){dst.save(e,targetMat);break;}targetBundle.files.put(targetFile,dst.encode());
-        if(main!=null){int index=(int)mainPointer.get("m_FileID").number();String file=targetFile;if(index>0){file=dst.externals.get(index-1);file=file.substring(file.lastIndexOf('/')+1);}if(targetBundle.files.containsKey(file)){SerializedAssets f=new SerializedAssets(targetBundle.files.get(file));for(SerializedAssets.Entry e:f.objects)if(e.id==mainPointer.get("m_PathID").number()&&e.type==28){TextureBundle edited=new TextureBundle(targetBundle.encode(),f.tree(e).get("m_Name").text,file);targetBundle=new BundleArchive(edited.transplant(main));break;}}}
+        if(localMain!=null){
+            // Low-quality bundles can contain a mask and the face with the same name.
+            TextureBundle edited=new TextureBundle(targetBundle.encode(),target,localMain,mainPointer.get("m_PathID").number());
+            targetBundle=new BundleArchive(edited.transplant(main));
+        }
         byte[] result=targetBundle.encode();TextureBundle.crypt(result,source.key(),source.seed(target));return result;
     }
     static byte[] donorBundle(HomeResources.Source source,String target,String donor,TextureBundle main)throws Exception{

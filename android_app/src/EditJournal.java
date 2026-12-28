@@ -26,7 +26,33 @@ final class EditJournal {
     }
     synchronized void home(long target,long donor,boolean restore)throws Exception{JSONObject root=read(),homes=section(root,"homes");if(restore)homes.remove(Long.toString(target));else homes.put(Long.toString(target),Long.toString(donor));write(root);}
     synchronized void stage(int target,boolean compatible,int size,float exposure,boolean neutral,boolean restore)throws Exception{stage(target,compatible,size,exposure,neutral,restore,0);}
-    synchronized void stage(int target,boolean compatible,int size,float exposure,boolean neutral,boolean restore,double white)throws Exception{if(!Double.isFinite(white)||white<0||white>100)throw new IOException("白化程度须在 0 到 100 之间");JSONObject root=read(),stages=section(root,"stages");if(restore)stages.remove(Integer.toString(target));else stages.put(Integer.toString(target),new JSONObject().put("compatible",compatible).put("size",size).put("exposure",exposure).put("neutral",neutral).put("white",white));write(root);}
+    synchronized void stage(int target,boolean compatible,int size,float exposure,boolean neutral,boolean restore,double white)throws Exception{
+        stage(target,compatible,size,exposure,neutral,restore,white,null);
+    }
+    synchronized void stage(int target,boolean compatible,int size,float exposure,boolean neutral,boolean restore,double white,JSONObject preview)throws Exception{
+        if(!Double.isFinite(white)||white<0||white>100)throw new IOException("白化程度须在 0 到 100 之间");
+        JSONObject root=read(),stages=section(root,"stages");
+        if(restore)stages.remove(Integer.toString(target));
+        else stages.put(Integer.toString(target),new JSONObject().put("compatible",compatible).put("size",size)
+            .put("exposure",exposure).put("neutral",neutral).put("white",white).put("preview",preview));
+        write(root);
+    }
+    static JSONObject selected(JSONObject edits,MasterTable master,Set<Long> selection,boolean portable)throws Exception{
+        Set<Long> resources=new HashSet<>();
+        for(long id:selection)if(id>0)resources.addAll(master.resourcesFor(id));
+        JSONObject filtered=new JSONObject().put("schema",1);
+        for(String section:new String[]{"names","fields","homes","stages"}){
+            JSONObject src=edits.optJSONObject(section),dst=new JSONObject();
+            if(src!=null)for(Iterator<String> it=src.keys();it.hasNext();){
+                String key=it.next();long id=Long.parseLong(key);
+                long owner=section.equals("stages")?-1000000000L-id:section.equals("homes")?-id:master.modOwner(id);
+                if(section.equals("fields")?resources.contains(id):selection.contains(owner))
+                    dst.put(portable&&section.equals("names")?Long.toString(owner):key,src.get(key));
+            }
+            filtered.put(section,dst);
+        }
+        return filtered;
+    }
     synchronized int replay(MasterTable current,MasterTable original)throws Exception{
         return replay(read(),current,original);
     }

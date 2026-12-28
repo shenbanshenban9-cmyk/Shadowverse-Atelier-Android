@@ -54,7 +54,7 @@ final class HomeRecovery {
         Check(boolean original,String sha){this.original=original;this.sha=sha;}
     }
     static Check inspect(Source files,long id,String name,String applied,String baseline)throws Exception{
-        boolean image=name.equals(PREFIX+id);
+        boolean image=name.equals(PREFIX+id)||HomeResources.preview(name,id);
         if(!image&&!sound(name,id))throw new IOException("主界面 "+id+" 的资源记录与编号不符");
         String hash=files.filename(name);
         Signature current=new Signature(files.current(name));
@@ -87,8 +87,9 @@ final class HomeRecovery {
             for(Map.Entry<String,Check> item:files.entrySet()){
                 if(!item.getValue().original)continue;
                 String name=item.getKey();
-                if(name.equals(PREFIX+id)){
-                    byte[] data=HomeResources.replacement(source,id,donor);
+                if(name.equals(PREFIX+id)||HomeResources.preview(name,id)){
+                    byte[] data=name.equals(PREFIX+id)?HomeResources.replacement(source,id,donor)
+                        :HomeResources.replacementPreview(source,name,id,donor);
                     File tmp=File.createTempFile("recover-home-",".dat",cache);
                     changes.put(name,tmp);
                     try(OutputStream out=new FileOutputStream(tmp)){out.write(data);}

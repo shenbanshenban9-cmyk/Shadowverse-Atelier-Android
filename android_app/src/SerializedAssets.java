@@ -77,13 +77,53 @@ final class SerializedAssets {
     }
     UnityTree.Value tree(Entry entry)throws IOException{return UnityTree.read(entry.schema,raw(entry),referenceTypes);}
     void save(Entry entry,UnityTree.Value tree)throws IOException{entry.changed=UnityTree.write(tree);}
+    // Reuse the same directory for heap-backed files and streamed scene objects.
+    final class Layout {
+        final List<Entry> ordered=new ArrayList<>(objects);
+        final int size;
+        final Entry withPayload;
+        final int extra;
+        Layout(Entry withPayload,int extra)throws IOException{
+            this.withPayload=withPayload;
+            this.extra=extra;
+            ordered.sort(Comparator.comparingLong(e->e.id));
+            long length=0;
+            for(Entry e:ordered){
+                length=((length+7)&~7L)+lengthOf(e);
+                if(length>192L*1024*1024)throw new IOException("序列化资源过大");
+            }
+            size=Math.addExact(dataOffset,(int)length);
+        }
+        int lengthOf(Entry e){
+            return (e.changed==null?e.length:e.changed.length)+(e==withPayload?extra:0);
+        }
+        void header(byte[] out){
+            System.arraycopy(original,0,out,0,dataOffset);
+            ByteBuffer slots=ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN);
+            ByteBuffer old=ByteBuffer.wrap(original).order(ByteOrder.LITTLE_ENDIAN);
+            int position=0,index=0;
+            for(Entry e:ordered){
+                int slot=objects.get(index++).slot;
+                position=BundleArchive.align(position,8);
+                slots.putLong(slot,e.id).putLong(slot+8,position).putInt(slot+16,lengthOf(e));
+                slots.putInt(slot+20,old.getInt(e.slot+20));
+                position+=lengthOf(e);
+            }
+            ByteBuffer.wrap(out).putLong(24,size);
+        }
+    }
     byte[] encode()throws IOException{
-        List<Entry> ordered=new ArrayList<>(objects);ordered.sort(Comparator.comparingLong(e->e.id));
-        long length=0;for(Entry entry:ordered){length=(length+7)&~7L;length+=entry.changed==null?entry.length:entry.changed.length;if(length>192L*1024*1024)throw new IOException("序列化资源过大");}
-        byte[] result=new byte[Math.addExact(dataOffset,(int)length)];System.arraycopy(original,0,result,0,dataOffset);ByteBuffer slots=ByteBuffer.wrap(result).order(ByteOrder.LITTLE_ENDIAN);int position=0;
-        List<Integer> directorySlots=new ArrayList<>();for(Entry entry:objects)directorySlots.add(entry.slot);Collections.sort(directorySlots);int directoryIndex=0;
-        for(Entry entry:ordered){int slot=directorySlots.get(directoryIndex++);position=BundleArchive.align(position,8);int size=entry.changed==null?entry.length:entry.changed.length;slots.putLong(slot,entry.id);slots.putLong(slot+8,position);slots.putInt(slot+16,size);slots.putInt(slot+20,ByteBuffer.wrap(original).order(ByteOrder.LITTLE_ENDIAN).getInt(entry.slot+20));if(entry.changed==null)System.arraycopy(original,entry.start,result,dataOffset+position,size);else System.arraycopy(entry.changed,0,result,dataOffset+position,size);position+=size;}
-        ByteBuffer.wrap(result).putLong(24,result.length);return result;
+        Layout layout=new Layout(null,0);
+        byte[] result=new byte[layout.size];
+        layout.header(result);
+        int position=0;
+        for(Entry e:layout.ordered){
+            position=BundleArchive.align(position,8);
+            if(e.changed==null)System.arraycopy(original,e.start,result,dataOffset+position,e.length);
+            else System.arraycopy(e.changed,0,result,dataOffset+position,e.changed.length);
+            position+=layout.lengthOf(e);
+        }
+        return result;
     }
     byte[] appendExternal(byte[] record)throws IOException{
         byte[] encoded=encode();SerializedAssets base=new SerializedAssets(encoded);int nextOffset=BundleArchive.align(base.dataOffset+record.length,16);byte[] result=new byte[nextOffset+encoded.length-base.dataOffset];System.arraycopy(encoded,0,result,0,base.externalsEnd);System.arraycopy(record,0,result,base.externalsEnd,record.length);System.arraycopy(encoded,base.externalsEnd,result,base.externalsEnd+record.length,base.dataOffset-base.externalsEnd);System.arraycopy(encoded,base.dataOffset,result,nextOffset,encoded.length-base.dataOffset);ByteBuffer.wrap(result).order(ByteOrder.LITTLE_ENDIAN).putInt(base.externalCountOffset,base.externals.size()+1);ByteBuffer be=ByteBuffer.wrap(result);be.putInt(20,be.getInt(20)+record.length);be.putLong(24,result.length);be.putLong(32,nextOffset);return result;

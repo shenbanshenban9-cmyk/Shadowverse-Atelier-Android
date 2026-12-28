@@ -91,6 +91,13 @@ public final class VoiceImportTest {
         }
         require(opens[0]==1&&out.size()==1,"group same bank");
         VoiceBank ref=new VoiceBank(Files.readAllBytes(base.toPath()));
+        try(VoiceBankFile bank=new VoiceBankFile(base)){
+            for(int slot=0;slot<ref.clips.size();slot++){
+                ByteArrayOutputStream clipBytes=new ByteArrayOutputStream();
+                bank.exportClip(ref.clips.get(slot).id,clipBytes);
+                require(Arrays.equals(clipBytes.toByteArray(),ref.clip(slot)),"workshop voice export");
+            }
+        }
         for(long id:new long[]{ID,301,302}){
             File src=id==ID?clip:id==301?second:third;
             ref=new VoiceBank(ref.replace(locate(ref,id),Files.readAllBytes(src.toPath())));

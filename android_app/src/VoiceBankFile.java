@@ -15,7 +15,7 @@ final class VoiceBankFile implements Closeable {
     private final Map<Long,Entry> clips=new LinkedHashMap<>();
     private final byte[] buffer=new byte[CHUNK];
 
-    private VoiceBankFile(File source)throws IOException{
+    VoiceBankFile(File source)throws IOException{
         file=source;
         input=new RandomAccessFile(file,"r");
         try{
@@ -52,6 +52,29 @@ final class VoiceBankFile implements Closeable {
         Entry e=clips.get(id);
         if(e==null)throw new IOException("当前语音包缺少音轨 "+id+"，未写入游戏");
         return e;
+    }
+    void checkClips(Collection<Long> ids)throws IOException{
+        Set<Long> seen=new HashSet<>(),wanted=new HashSet<>(ids);
+        for(Entry e:index.clips)if(wanted.contains(e.id)&&!seen.add(e.id))
+            throw new IOException("当前语音包包含同编号的多条音轨，无法唯一匹配 "+e.id);
+        for(long id:ids)require(id);
+    }
+    byte[] previewClip(long id,int limit)throws IOException{
+        checkClips(Collections.singleton(id));
+        Entry clip=require(id);
+        if(clip.size<1||clip.size>limit)throw new IOException("语音片段大小超过预览限制");
+        byte[] data=new byte[clip.size];
+        input.seek(clip.pos);
+        input.readFully(data);
+        return data;
+    }
+    void exportClip(long id,OutputStream out)throws IOException{
+        Entry clip=require(id);
+        input.seek(clip.pos);
+        for(int left=clip.size;left>0;){
+            int n=Math.min(left,buffer.length);
+            input.readFully(buffer,0,n);out.write(buffer,0,n);left-=n;
+        }
     }
     private static final class Part{
         final File file;

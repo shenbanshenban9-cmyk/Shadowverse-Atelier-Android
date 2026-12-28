@@ -10,7 +10,7 @@ import java.io.IOException;
 /** Shizuku game reads and creation of new exported ZIP files in shared storage. */
 public final class GameReadService extends Binder {
     public static final String TOKEN="com.atelier.android.GameReadService";
-    private final java.util.Set<String> created=new java.util.HashSet<>();
+    private String created;
     public GameReadService(){}
     @Override protected boolean onTransact(int code,Parcel data,Parcel reply,int flags){
         if(code==IBinder.INTERFACE_TRANSACTION){reply.writeString(TOKEN);return true;}
@@ -35,19 +35,21 @@ public final class GameReadService extends Binder {
                 data.enforceInterface(TOKEN);
                 File root=new File("/storage/emulated/0").getCanonicalFile(),file=new File(data.readString()).getCanonicalFile();
                 if(!file.getPath().startsWith(root.getPath()+"/")||file.getPath().startsWith(root.getPath()+"/Android/")||
-                    !file.getName().matches("影之工坊-.*[.]zip"))throw new SecurityException("导出位置须位于共享存储，且不能位于 Android 目录");
+                    !file.getName().equals(ExportNames.zip(file.getName())))throw new SecurityException("导出位置须位于共享存储，且不能位于 Android 目录");
                 if(code==3){
-                    if(!created.remove(file.getPath()))throw new SecurityException("仅可清理本服务新建的导出文件");
+                    if(!file.getPath().equals(created))throw new SecurityException("仅可清理本次新建的导出文件");
+                    created=null;
                     if(file.exists()&&!file.delete())throw new IOException("无法清理未完成导出");
                     reply.writeNoException();return true;
                 }
+                created=null;
                 File parent=file.getParentFile();
                 if(!parent.isDirectory()&&!parent.mkdirs())throw new IOException("无法创建导出目录");
-                if(!file.createNewFile())throw new IOException("导出文件已存在");
-                created.add(file.getPath());
+                if(!file.createNewFile())throw new IOException("已有同名文件，请更换文件名");
                 try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_WRITE_ONLY)){
                     reply.writeNoException();fd.writeToParcel(reply,0);
-                }
+                    created=file.getPath();
+                }catch(IOException e){file.delete();throw e;}
             }catch(Exception e){reply.writeException(e instanceof RuntimeException?(RuntimeException)e:new IllegalStateException(e.getMessage()));}
             return true;
         }
@@ -67,12 +69,10 @@ public final class GameReadService extends Binder {
         if(code==5){
             try{
                 data.enforceInterface(TOKEN);
-                java.util.List<String> found=new java.util.ArrayList<>();
-                for(String path:GameDirectories.ROOTS){
-                    File root=new File(path).getCanonicalFile();
-                    if(new File(root,"meta").isFile()&&new File(root,"dat").isDirectory())found.add(path);
-                }
-                reply.writeNoException();reply.writeStringArray(found.toArray(new String[0]));
+                boolean detail=data.dataAvail()>=4&&data.readInt()==GameDirectoryProbe.PROTOCOL;
+                String[] report=GameDirectoryProbe.scan();
+                reply.writeNoException();reply.writeStringArray(GameDirectoryProbe.found(report,detail));
+                if(detail)reply.writeStringArray(report);
             }catch(Exception e){reply.writeException(new IllegalStateException(e.getMessage()));}
             return true;
         }

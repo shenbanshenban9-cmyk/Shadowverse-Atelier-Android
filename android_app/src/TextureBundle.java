@@ -15,18 +15,26 @@ final class TextureBundle extends BundleArchive {
     private SerializedAssets genericFile;private SerializedAssets.Entry genericEntry;private UnityTree.Value genericTree;private String genericName;private byte[] genericPixels;
 
     static void crypt(byte[] data,byte[] base,long seed){
-        for(int i=256;i<data.length;i++)
-            data[i]^=base[(i/8)%base.length]^(byte)(seed>>>(8*(i%8)));
+        cryptChunk(data,data.length,0,base,seed);
+    }
+    static void cryptChunk(byte[] data,int length,int position,byte[] base,long seed){
+        for(int i=Math.max(0,256-position);i<length;i++){
+            int index=position+i;
+            data[i]^=base[(index/8)%base.length]^(byte)(seed>>>(8*(index%8)));
+        }
     }
     TextureBundle(byte[] data,String texture)throws IOException{
         this(data,texture,null);
     }
     TextureBundle(byte[] data,String texture,String preferredFile)throws IOException{
+        this(data,texture,preferredFile,null);
+    }
+    TextureBundle(byte[] data,String texture,String preferredFile,Long objectId)throws IOException{
         super(data);diagnosticTexture=texture;
         byte[] meta=null;String streamName=null;int field=-1,sizePos=-1;
         byte[] name=texture.getBytes(StandardCharsets.UTF_8);
         for(Map.Entry<String,byte[]> entry:files.entrySet()){
-            if(preferredFile!=null)break;
+            if(preferredFile!=null||objectId!=null)break;
             if((flags.get(entry.getKey())&4)==0)continue;
             if(preferredFile!=null&&!preferredFile.equals(entry.getKey()))continue;
             byte[] buf=entry.getValue();
@@ -52,7 +60,7 @@ final class TextureBundle extends BundleArchive {
         }
         if(meta==null){
             String expected=texture.replaceFirst("_[0-9]+_M$|_M$","");int best=-1;boolean matched=false;
-            for(String file:files.keySet())if((flags.get(file)&4)!=0&&(preferredFile==null||file.equals(preferredFile))){SerializedAssets source=new SerializedAssets(files.get(file));for(SerializedAssets.Entry entry:source.objects)if(entry.type==28){UnityTree.Value tree=source.tree(entry);String found=tree.get("m_Name").text;int area=Math.toIntExact(tree.get("m_Width").number()*tree.get("m_Height").number());boolean exact=found.equals(texture)||found.equals(expected);if(!matched&&(exact||genericTree==null||best<area)){matched=exact;genericFile=source;genericEntry=entry;genericTree=tree;genericName=file;best=area;}if(exact)break;}}
+            for(String file:files.keySet())if((flags.get(file)&4)!=0&&(preferredFile==null||file.equals(preferredFile))){SerializedAssets source=new SerializedAssets(files.get(file));for(SerializedAssets.Entry entry:source.objects)if(entry.type==28&&(objectId==null||entry.id==objectId)){UnityTree.Value tree=source.tree(entry);String found=tree.get("m_Name").text;int area=Math.toIntExact(tree.get("m_Width").number()*tree.get("m_Height").number());boolean exact=found.equals(texture)||found.equals(expected);if(!matched&&(exact||genericTree==null||best<area)){matched=exact;genericFile=source;genericEntry=entry;genericTree=tree;genericName=file;best=area;}if(exact)break;}}
             if(genericTree==null)throw new IOException("资源中没有可编辑卡图："+texture);
             width=(int)genericTree.get("m_Width").number();height=(int)genericTree.get("m_Height").number();format=(int)genericTree.get("m_TextureFormat").number();
             if(width<1||height<1||(long)width*height>LIMIT/4)throw new IOException("无效的贴图尺寸");

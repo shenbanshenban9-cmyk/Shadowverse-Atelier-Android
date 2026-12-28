@@ -285,12 +285,16 @@ final class MasterTable {
         if(entry==null)throw new IOException("资源缺少 "+name);
         int offset=start+entry.get(0).intValue(),size=entry.get(1).intValue();
         if(offset<start||size<0||offset>bytes.length-size)throw new IOException("资源目录无效");
-        byte[] data=Arrays.copyOfRange(bytes,offset,offset+size);
-        Extension ext=(Extension)new Reader(data).read();
-        if(ext.type!=99||ext.data.length<5||(ext.data[0]&255)!=210)throw new IOException("不支持的主表压缩格式");
-        DataInputStream packed=new DataInputStream(new ByteArrayInputStream(ext.data,1,ext.data.length-1));
-        int length=packed.readInt();
-        return unpackLz4(ext.data,5,length);
+        // Decode within the directory entry, without slicing the whole compressed table twice.
+        Object value=new Reader(bytes,offset,size).read();
+        if(!(value instanceof Extension))throw new IOException("不支持的主表压缩格式");
+        Extension ext=(Extension)value;
+        if(ext.type!=99||ext.length<5||(bytes[ext.offset]&255)!=210)throw new IOException("不支持的主表压缩格式");
+        int length=java.nio.ByteBuffer.wrap(bytes,ext.offset+1,4).getInt();
+        if(length<0||length>128*1024*1024)throw new IOException("主表过大");
+        byte[] raw=new byte[length];
+        unpackLz4(bytes,ext.offset+5,ext.length-5,raw,length);
+        return raw;
     }
 
     void rename(long card,String title){
@@ -368,9 +372,7 @@ final class MasterTable {
 
     // A re-encoded table can mix float32, float64 and integer zeroes. Preserve
     // the original bytes of every untouched value, including its type marker.
-    private byte[] encodeFields()throws IOException{
-        ByteArrayOutputStream raw=new ByteArrayOutputStream(originalFields.length);
-        DataOutputStream out=new DataOutputStream(raw);
+    private void encodeFields(DataOutputStream out)throws IOException{
         int cursor=0;
         for(Map.Entry<Long,FieldRow> entry:fieldRows.entrySet()){
             float[] edit=fieldEdits.get(entry.getKey());
@@ -387,11 +389,27 @@ final class MasterTable {
             }
         }
         out.write(originalFields,cursor,originalFields.length-cursor);
-        return raw.toByteArray();
     }
 
     float[] field(long card,int state,boolean original)throws IOException{
         return resourceField(resourceByCard.get(card),state,original);
+    }
+    // Snapshot coordinates while the unmodified master is already open. Keeping
+    // the table itself would retain its labels, textures and encoded source.
+    Map<Long,float[]> fieldDefaults()throws IOException{
+        loadFields();
+        Map<Long,float[]> result=new HashMap<>();
+        for(Map.Entry<Long,FieldRow> row:fieldRows.entrySet())
+            if(row.getValue().values[0]>0)result.put(row.getKey(),row.getValue().values.clone());
+        return Collections.unmodifiableMap(result);
+    }
+    float[] previewField(long card,String art,Map<Long,float[]> defaults)throws IOException{
+        Long resource=art.equals(artwork.get(card))?resourceByCard.get(card):resourceForArt.get(art);
+        if(resource==null)return null;
+        if(defaults!=null)return defaults.get(resource);
+        loadFields();
+        FieldRow row=fieldRows.get(resource);
+        return row==null?null:fieldEdits.getOrDefault(resource,row.values);
     }
     float[] resourceField(Long resource,int state,boolean original)throws IOException{
         if(state<0||state>=3)throw new IOException("无效战场状态");
@@ -458,87 +476,204 @@ final class MasterTable {
         return result;
     }
     Set<Long> resourcesFor(long card){return linkedResources.getOrDefault(resourceGroup.get(card),Collections.emptySet());}
+    // Use the same master rows as setField. Foil and special printings do not
+    // necessarily have adjacent IDs, and can have separate texture/UV entries.
+    Set<String> workshopFieldArts(long card,String art)throws IOException{
+        Set<Long> group=resourcesFor(card);
+        Long resource=resourceForArt.get(art);
+        if(resource==null||!group.contains(resource))throw new IOException("取景卡面 "+art+" 不属于卡牌 "+card);
+        loadFields();
+        if(!fieldRows.containsKey(resource))throw new IOException("当前游戏缺少卡面 "+art+" 的取景参数");
+        Set<String> arts=new TreeSet<>();
+        for(Map.Entry<String,Long> entry:resourceForArt.entrySet()){
+            if(group.contains(entry.getValue())&&fieldRows.containsKey(entry.getValue())&&entry.getKey().matches("[0-9]{7,12}"))
+                arts.add(entry.getKey());
+        }
+        return arts;
+    }
     MasterTable rebaseEditsOnto(MasterTable fresh,long restoredCard)throws IOException{
         String excluded=cardKeys.get(restoredCard);for(long card:cardKeys.keySet())if(!Objects.equals(cardKeys.get(card),excluded)&&fresh.cardKeys.containsKey(card)&&!Objects.equals(name(card),originalLabels.get(cardKeys.get(card))))fresh.rename(card,name(card));
         Set<Long> omitted=resourcesFor(restoredCard);for(Map.Entry<Long,float[]> entry:changedResourceFields().entrySet())if(!omitted.contains(entry.getKey()))for(int state=0;state<3;state++)fresh.setResourceField(entry.getKey(),state,Arrays.copyOfRange(entry.getValue(),state*4,state*4+4));return fresh;
     }
-    byte[] encode() throws IOException {
-        byte[] packed=bytes;
-        if(labelsEdited()){
-            ByteArrayOutputStream raw=new ByteArrayOutputStream();
-            write(new DataOutputStream(raw),labels);
-            packed=replaceTable("MasterTextLabel",raw.toByteArray(),bytes,start,directory);
+    // Measure with the same serializers used for output, without retaining either
+    // the raw MessagePack or a second copy wrapped in a literal-only LZ4 block.
+    private final class TableEdit {
+        final String name;
+        final int offset,oldLength,rawLength,size;
+        TableEdit(String name)throws IOException{
+            this.name=name;
+            List<Number> entry=directory.get(name);
+            offset=entry.get(0).intValue();
+            oldLength=entry.get(1).intValue();
+            DataOutputStream counter=new DataOutputStream(new OutputStream(){
+                @Override public void write(int b){}
+                @Override public void write(byte[] b,int off,int len){}
+            });
+            writeRaw(counter);
+            rawLength=counter.size();
+            // ext32 header (6), int32 length (5), token (1), extra literal lengths.
+            long length=12L+rawLength+(rawLength<15?0:1+(rawLength-15)/255);
+            if(length>Integer.MAX_VALUE)throw new IOException("主表过大");
+            size=(int)length;
         }
-        if(!fieldsEdited())return packed;
-        Reader reader=new Reader(packed);
-        @SuppressWarnings("unchecked")
-        Map<String,List<Number>> entries=(Map<String,List<Number>>)reader.read();
-        return replaceTable("CardResourceMaster",encodeFields(),packed,reader.position(),entries);
+        void writeRaw(DataOutputStream out)throws IOException{
+            if(name.equals("MasterTextLabel"))write(out,labels);
+            else encodeFields(out);
+        }
+        void writeTo(DataOutputStream out)throws IOException{
+            int before=out.size();
+            out.writeByte(0xc9);out.writeInt(size-6);out.writeByte(99);
+            out.writeByte(210);out.writeInt(rawLength);
+            out.writeByte(Math.min(rawLength,15)<<4);
+            if(rawLength>=15){
+                int remaining=rawLength-15;
+                while(remaining>=255){out.writeByte(255);remaining-=255;}
+                out.writeByte(remaining);
+            }
+            writeRaw(out);
+            if(out.size()-before!=size)throw new IOException("主表编码长度不匹配");
+        }
     }
 
-    private static byte[] replaceTable(String name,byte[] source,byte[] bytes,int start,Map<String,List<Number>> directory)throws IOException{
-        ByteArrayOutputStream payload=new ByteArrayOutputStream();
-        DataOutputStream pack=new DataOutputStream(payload);
-        pack.writeByte(210);pack.writeInt(source.length);
-        pack.writeByte(Math.min(source.length,15)<<4);
-        if(source.length>=15){
-            int remaining=source.length-15;
-            while(remaining>=255){pack.writeByte(255);remaining-=255;}
-            pack.writeByte(remaining);
+    private final class Encoding {
+        final List<TableEdit> edits=new ArrayList<>(2);
+        final ByteArrayOutputStream header=new ByteArrayOutputStream();
+        final int size;
+        Encoding()throws IOException{
+            if(labelsEdited())edits.add(new TableEdit("MasterTextLabel"));
+            if(fieldsEdited())edits.add(new TableEdit("CardResourceMaster"));
+            if(edits.isEmpty()){size=bytes.length;return;}
+            // Directory order may differ from the order of the blocks in the file.
+            edits.sort(Comparator.comparingInt(edit->edit.offset));
+            int cursor=0;
+            long length=bytes.length-start;
+            for(TableEdit edit:edits){
+                if(edit.offset<cursor||edit.oldLength<0||edit.offset>bytes.length-start-edit.oldLength)
+                    throw new IOException("资源目录无效");
+                cursor=edit.offset+edit.oldLength;
+                length+=edit.size-edit.oldLength;
+            }
+            DataOutputStream out=new DataOutputStream(header);
+            out.writeByte(0xdf);out.writeInt(directory.size());
+            for(Map.Entry<String,List<Number>> entry:directory.entrySet()){
+                write(out,entry.getKey());
+                int position=entry.getValue().get(0).intValue(),entrySize=entry.getValue().get(1).intValue();
+                int adjusted=position;
+                for(TableEdit edit:edits){
+                    if(position>edit.offset)adjusted+=edit.size-edit.oldLength;
+                    if(entry.getKey().equals(edit.name))entrySize=edit.size;
+                }
+                out.writeByte(0x92);out.writeByte(0xd2);out.writeInt(adjusted);
+                out.writeByte(0xd2);out.writeInt(entrySize);
+            }
+            length+=header.size();
+            if(length>Integer.MAX_VALUE)throw new IOException("主表过大");
+            size=(int)length;
         }
-        pack.write(source);
-        List<Number> changed=directory.get(name);
-        int offset=changed.get(0).intValue(),oldLength=changed.get(1).intValue();
-        byte[] compressed=payload.toByteArray();
-        int size=compressed.length+6;
-        ByteArrayOutputStream output=new ByteArrayOutputStream();
-        DataOutputStream out=new DataOutputStream(output);
-        out.writeByte(0xdf);out.writeInt(directory.size());
-        for(Map.Entry<String,List<Number>> entry:directory.entrySet()){
-            write(out,entry.getKey());
-            int position=entry.getValue().get(0).intValue();
-            out.writeByte(0x92);out.writeByte(0xd2);
-            out.writeInt(position>offset?position+size-oldLength:position);
-            out.writeByte(0xd2);
-            out.writeInt(entry.getKey().equals(name)?size:entry.getValue().get(1).intValue());
+        void writeTo(OutputStream target)throws IOException{
+            if(edits.isEmpty()){target.write(bytes);return;}
+            header.writeTo(target);
+            DataOutputStream out=new DataOutputStream(target);
+            int cursor=start;
+            for(TableEdit edit:edits){
+                int position=start+edit.offset;
+                out.write(bytes,cursor,position-cursor);
+                edit.writeTo(out);
+                cursor=position+edit.oldLength;
+            }
+            out.write(bytes,cursor,bytes.length-cursor);
         }
-        out.write(bytes,start,offset);
-        out.writeByte(0xc9);out.writeInt(compressed.length);out.writeByte(99);out.write(compressed);
-        out.write(bytes,start+offset+oldLength,bytes.length-start-offset-oldLength);
-        return output.toByteArray();
+    }
+
+    void encodeTo(OutputStream target)throws IOException{
+        new Encoding().writeTo(target);
+    }
+
+    byte[] encode()throws IOException{
+        Encoding plan=new Encoding();
+        if(plan.edits.isEmpty())return bytes;
+        // The buffer is sized exactly and never reused after being returned.
+        class Result extends ByteArrayOutputStream {
+            Result(){super(plan.size);}
+            byte[] finish()throws IOException{
+                if(count!=plan.size||buf.length!=count)throw new IOException("主表编码长度不匹配");
+                return buf;
+            }
+        }
+        Result result=new Result();
+        plan.writeTo(result);
+        return result.finish();
     }
 
     static byte[] unpackLz4(byte[] input,int from,int length) throws IOException {
         if(length<0||length>128*1024*1024)throw new IOException("主表过大");
         byte[] output=new byte[length];
-        int p=from,q=0;
-        while(p<input.length){
-            int token=input[p++]&255, literals=token>>>4;
-            if(literals==15){int extra;do{extra=input[p++]&255;literals+=extra;}while(extra==255);}
-            System.arraycopy(input,p,output,q,literals);p+=literals;q+=literals;
-            if(p==input.length)break;
-            int distance=(input[p++]&255)|((input[p++]&255)<<8);
-            if(distance==0||distance>q)throw new IOException("LZ4 距离无效");
-            int count=token&15;
-            if(count==15){int extra;do{extra=input[p++]&255;count+=extra;}while(extra==255);}
-            count+=4;
-            while(count-->0){output[q]=output[q-distance];q++;}
-        }
-        if(q!=length)throw new IOException("LZ4 长度不匹配");
+        unpackLz4(input,from,input.length-from,output,length);
         return output;
     }
 
+    // The buffers can outlive one block. Neither stale input nor spare output
+    // capacity is part of the current block's declared lengths.
+    static void unpackLz4(byte[] input,int from,int packed,byte[] output,int length) throws IOException {
+        if(from<0||packed<0||from>input.length-packed||length<0||length>output.length||length>128*1024*1024)
+            throw new IOException("LZ4 区块越界");
+        int p=from,end=from+packed,q=0;
+        while(p<end){
+            int token=input[p++]&255, literals=token>>>4;
+            if(literals==15){
+                int extra;
+                do{
+                    if(p>=end)throw new IOException("LZ4 字面量长度不完整");
+                    extra=input[p++]&255;
+                    literals+=extra;
+                    if(literals>length-q)throw new IOException("LZ4 字面量越界");
+                }while(extra==255);
+            }
+            if(literals>end-p||literals>length-q)throw new IOException("LZ4 字面量越界");
+            System.arraycopy(input,p,output,q,literals);p+=literals;q+=literals;
+            if(p==end)break;
+            if(end-p<2)throw new IOException("LZ4 距离不完整");
+            int distance=(input[p++]&255)|((input[p++]&255)<<8);
+            if(distance==0||distance>q)throw new IOException("LZ4 距离无效");
+            int count=(token&15)+4;
+            if(count==19){
+                int extra;
+                do{
+                    if(p>=end)throw new IOException("LZ4 匹配长度不完整");
+                    extra=input[p++]&255;
+                    count+=extra;
+                    if(count>length-q)throw new IOException("LZ4 匹配越界");
+                }while(extra==255);
+            }
+            if(count>length-q)throw new IOException("LZ4 匹配越界");
+            while(count-->0){output[q]=output[q-distance];q++;}
+        }
+        if(q!=length)throw new IOException("LZ4 长度不匹配");
+    }
+
     private static final class Extension {
-        final int type; final byte[] data;
-        Extension(int type,byte[] data){this.type=type;this.data=data;}
+        final int type,offset,length;
+        Extension(int type,int offset,int length){this.type=type;this.offset=offset;this.length=length;}
     }
 
     private static final class Reader {
         final byte[] bytes;
         final ByteArrayInputStream stream;
         final DataInputStream input;
-        Reader(byte[] bytes){this.bytes=bytes;stream=new ByteArrayInputStream(bytes);input=new DataInputStream(stream);}
-        int position(){return bytes.length-stream.available();}
+        final int end;
+        Reader(byte[] bytes){this(bytes,0,bytes.length);}
+        Reader(byte[] bytes,int offset,int size){
+            this.bytes=bytes;end=offset+size;
+            stream=new ByteArrayInputStream(bytes,offset,size);
+            input=new DataInputStream(stream);
+        }
+        int position(){return end-stream.available();}
+        int consume(int n)throws IOException{
+            int at=position();
+            if(n<0||n>stream.available()||stream.skip(n)!=n)throw new IOException("MessagePack 长度超出文件");
+            return at;
+        }
+        String text(int n)throws IOException{return new String(bytes,consume(n),n,StandardCharsets.UTF_8);}
         byte[] data(int n)throws IOException{
             if(n<0||n>stream.available())throw new IOException("MessagePack 长度超出文件");
             byte[] result=new byte[n];input.readFully(result);return result;
@@ -547,7 +682,7 @@ final class MasterTable {
             int type=input.readUnsignedByte();
             if(type<=127)return type;
             if(type>=224)return (int)(byte)type;
-            if((type&0xe0)==0xa0)return new String(data(type&31),StandardCharsets.UTF_8);
+            if((type&0xe0)==0xa0)return text(type&31);
             if((type&0xf0)==0x90)return array(type&15);
             if((type&0xf0)==0x80)return map(type&15);
             switch(type){
@@ -574,9 +709,9 @@ final class MasterTable {
                 case 0xd6:return extension(4);
                 case 0xd7:return extension(8);
                 case 0xd8:return extension(16);
-                case 0xd9:return new String(data(input.readUnsignedByte()),StandardCharsets.UTF_8);
-                case 0xda:return new String(data(input.readUnsignedShort()),StandardCharsets.UTF_8);
-                case 0xdb:return new String(data(input.readInt()),StandardCharsets.UTF_8);
+                case 0xd9:return text(input.readUnsignedByte());
+                case 0xda:return text(input.readUnsignedShort());
+                case 0xdb:return text(input.readInt());
                 case 0xdc:return array(input.readUnsignedShort());
                 case 0xdd:return array(input.readInt());
                 case 0xde:return map(input.readUnsignedShort());
@@ -591,10 +726,10 @@ final class MasterTable {
             if(tag==0xdd){int n=input.readInt();if(n>=0&&n<=stream.available())return n;}
             throw new IOException("无效的资源表数组");
         }
-        Extension extension(int n)throws IOException{return new Extension(input.readByte(),data(n));}
+        Extension extension(int n)throws IOException{return new Extension(input.readByte(),consume(n),n);}
         List<Object> array(int n)throws IOException{
             if(n<0||n>stream.available())throw new IOException("无效数组长度");
-            List<Object> list=new ArrayList<>();
+            List<Object> list=new ArrayList<>(Math.min(n,4096));
             for(int i=0;i<n;i++)list.add(read());
             return list;
         }

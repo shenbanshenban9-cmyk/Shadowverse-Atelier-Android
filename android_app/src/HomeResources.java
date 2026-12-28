@@ -15,6 +15,31 @@ final class HomeResources {
         byte[] key()throws Exception;
     }
     static String name(long id){return "Prefabs/UI/HomeIllustration/hi_"+id;}
+    static final String THUMB="UI/Home/utx_pict_Illustration_";
+    static final String GALLERY="UI/ArtCollection/Textures/BG/bg_artcollection_home_illustration_";
+    static String[] previews(long id){return new String[]{THUMB+id,GALLERY+id};}
+    static boolean preview(String path,long id){return path.equals(THUMB+id)||path.equals(GALLERY+id);}
+    static String previewSource(String path,long target,long donor)throws IOException{
+        if(!preview(path,target)||target<=0||donor<=0)throw new IOException("主界面预览编号无效");
+        return (path.startsWith(THUMB)?THUMB:GALLERY)+donor;
+    }
+    private static TextureBundle originalTexture(Source source,String path,byte[] key)throws Exception{
+        byte[] bytes=source.original(path);
+        TextureBundle.crypt(bytes,key,source.seed(path));
+        return new TextureBundle(bytes,path.substring(path.lastIndexOf('/')+1));
+    }
+    static byte[] replacementPreview(Source source,String path,long target,long donor)throws Exception{
+        String other=previewSource(path,target,donor);
+        byte[] key=source.key();
+        TextureBundle destination=originalTexture(source,path,key);
+        TextureBundle origin=originalTexture(source,other,key);
+        if(destination.width!=origin.width||destination.height!=origin.height)
+            throw new IOException("主界面预览尺寸不一致，请先更新游戏资源");
+        // Keep the destination sprite geometry, IDs and container, including its alpha edges.
+        byte[] packed=destination.transplant(origin);
+        TextureBundle.crypt(packed,key,source.seed(path));
+        return packed;
+    }
     static long sourceId(byte[] encrypted,byte[] key,long seed,long fallback)throws IOException{
         byte[] raw=encrypted.clone();TextureBundle.crypt(raw,key,seed);BundleArchive bundle=new BundleArchive(raw);Set<Long> ids=new HashSet<>();
         for(String name:bundle.files.keySet())if((bundle.flags.get(name)&4)!=0){
