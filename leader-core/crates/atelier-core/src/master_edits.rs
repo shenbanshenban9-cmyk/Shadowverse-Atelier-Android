@@ -8,7 +8,7 @@ use crate::{
     AtelierContext, Result,
 };
 use anyhow::{ensure, Context};
-use atelier_master::catalog::load_catalog;
+use atelier_master::{catalog::load_catalog, rename::token_name_peers};
 pub(crate) use semantic::{differences, Differences};
 pub use semantic::{home_values, patch_home};
 use serde::{Deserialize, Serialize};
@@ -251,11 +251,35 @@ pub fn stage_edits_with_sources(
         }
     }
     drop(batch);
+    // An old package may use the other ID. Once both labels have actually
+    // been synchronized, don't let its stale title win on the next replay.
+    // Keep both owners' UVs and all unrelated history intact.
+    let mut retired_names = BTreeSet::new();
+    if state.entries.values().any(|e| e.kind == EditKind::CardName && !selected.contains(e.owner.as_str())) {
+        let peers = token_name_peers(&ctx.cards);
+        for old in state.entries.values().filter(|e| e.kind == EditKind::CardName) {
+            let Some(id) = old.owner.parse::<i64>().ok() else { continue };
+            let Some(other) = peers.get(&id) else { continue };
+            if selected.contains(old.owner.as_str()) || !selected.contains(other.to_string().as_str()) {
+                continue;
+            }
+            let title = atelier_master::rename::card_name(&current, id)?;
+            if title == atelier_master::rename::card_name(&current, *other)?
+                && (title == old.before || replacements.values().any(|e| {
+                    e.kind == EditKind::CardName && e.owner == other.to_string() && e.after == title
+                }))
+            {
+                retired_names.insert(old.owner.clone());
+            }
+        }
+    }
     state
         .entries
-        .retain(|_, e| !selected.contains(e.owner.as_str()));
+        .retain(|_, e| !selected.contains(e.owner.as_str())
+            && !(e.kind == EditKind::CardName && retired_names.contains(&e.owner)));
     state.entries.extend(replacements);
-    state.pending.retain(|p| !owners.contains(&p.owner));
+    state.pending.retain(|p| !owners.contains(&p.owner)
+        && !(p.kind == EditKind::CardName && retired_names.contains(&p.owner)));
     save(ctx, tx, state, original, &current)
 }
 
@@ -348,20 +372,21 @@ pub fn inspect_update(ctx: &AtelierContext) -> Result<Option<MasterRecoveryRepor
 }
 
 pub fn synchronize(ctx: &mut AtelierContext, force: bool) -> Result<MasterRecoveryReport> {
-    synchronize_inner(ctx, force, vec![])
+    synchronize_inner(ctx, force, vec![], false)
 }
 
 /// Only the explicit recovery command may reinstate a reset illustration.
 pub fn recover_edits(ctx: &mut AtelierContext, force: bool) -> Result<MasterRecoveryReport> {
     let lock = ctx.operation_lock.clone();
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-    synchronize_inner(ctx, force, crate::home::recovery::pending(ctx)?)
+    synchronize_inner(ctx, force, crate::home::recovery::pending(ctx)?, true)
 }
 
 fn synchronize_inner(
     ctx: &mut AtelierContext,
     force: bool,
     homes: Vec<u32>,
+    explicit: bool,
 ) -> Result<MasterRecoveryReport> {
     let mut state = read_state(ctx)?;
     let master = ctx.master_path()?;
@@ -381,7 +406,18 @@ fn synchronize_inner(
             .values()
             .any(|e| e.kind == EditKind::Field && e.group.unwrap_or(0) == 0);
     let unchanged = state.master == name && state.applied_sha == digest(&raw);
-    if !force && !upgrade && unchanged && homes.is_empty() {
+    // A legacy client may already have marked a one-sided rename as applied.
+    // Only a user-requested recovery should repair that unchanged game file.
+    let repair_names = explicit && unchanged && {
+        let peers = token_name_peers(&ctx.cards);
+        state.entries.values().any(|e| {
+            e.kind == EditKind::CardName && e.owner.parse::<i64>().ok()
+                .and_then(|id| peers.get(&id))
+                .and_then(|id| ctx.cards.iter().find(|c| c.id == *id))
+                .is_some_and(|c| e.after != c.name)
+        })
+    };
+    if !force && !upgrade && !repair_names && unchanged && homes.is_empty() {
         return Ok(MasterRecoveryReport {
             tracked,
             pending: state.pending,

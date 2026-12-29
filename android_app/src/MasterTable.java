@@ -16,6 +16,7 @@ final class MasterTable {
     final Map<String,List<Object>> byLabel = new LinkedHashMap<>();
     final Map<String,String> originalLabels=new HashMap<>();
     private final Map<Long,Long> modOwners=new HashMap<>();
+    private final Map<Long,Long> tokenHeads=new HashMap<>(),tokenPeers=new HashMap<>();
     long modOwner(long id){return modOwners.getOrDefault(id,id);}
     final Map<Long,String> cardKeys = new LinkedHashMap<>();
     final Map<Long,Set<Long>> links = new HashMap<>();
@@ -122,6 +123,7 @@ final class MasterTable {
             evolved.put(card,id(row.get(7)));
             String pack="CPN_"+id(row.get(3));packs.put(card,byLabel.containsKey(pack)?String.valueOf(byLabel.get(pack).get(1)):"卡包 "+row.get(3));
             packIds.put(card,id(row.get(3)));
+            if(packIds.get(card)==81002L||packIds.get(card)==90000L)tokenHeads.put(card,base);
             String group=row.get(6)+"/"+row.get(1);
             resourceByCard.put(card,resource);
             resourceGroup.put(card,group);
@@ -162,6 +164,28 @@ final class MasterTable {
             attack.put(card,((Number)row.get(5)).intValue());
             health.put(card,((Number)row.get(6)).intValue());
             stats.put(card,Arrays.asList(row.get(3),row.get(5),row.get(6),row.get(7)).toString());
+        }
+        // A mode copy (81002) and its actual token (90000) can use separate
+        // labels. A custom name may already have split their catalog group.
+        // Require one unambiguous match, independent of editable text and UVs.
+        Map<String,List<Long>> tokenArt=new HashMap<>();
+        for(long card:types.keySet()){
+            int type=types.get(card);
+            if(type<1||type>4||!tokenHeads.containsKey(card)||!cardKeys.containsKey(card))continue;
+            String art=artwork.get(card);
+            if(art!=null&&!art.isEmpty())tokenArt.computeIfAbsent(art,k->new ArrayList<>()).add(card);
+        }
+        for(List<Long> pair:tokenArt.values()){
+            if(pair.size()!=2)continue;
+            long a=pair.get(0),b=pair.get(1),token=packIds.get(a)==90000L?a:b,copy=token==a?b:a;
+            String evo=artwork.get(evolved.get(token));
+            if(packIds.get(token)!=90000L||packIds.get(copy)!=81002L
+                ||!(token+"0").equals(artwork.get(token))||evo==null||evo.isEmpty()||"0".equals(evo)
+                ||!evo.equals(artwork.get(evolved.get(copy)))||!Objects.equals(voices.get(token),voices.get(copy))
+                ||!types.get(token).equals(types.get(copy))||!jobs.get(token).equals(jobs.get(copy))
+                ||!costs.get(token).equals(costs.get(copy))||!rarities.get(token).equals(rarities.get(copy))
+                ||!stats.get(token).equals(stats.get(copy)))continue;
+            tokenPeers.put(token,copy);tokenPeers.put(copy,token);
         }
         for(Object value:table("SkillMaster")){
             List<?> row=(List<?>)value;
@@ -300,6 +324,24 @@ final class MasterTable {
         return row==null?"":(String)row.get(1);
     }
 
+    Set<Long> nameTargets(long card){
+        Long head=tokenHeads.get(card);
+        Long peer=head==null?null:tokenPeers.get(head);
+        if(peer==null||!Objects.equals(cardKeys.get(head),cardKeys.get(card)))return Collections.singleton(card);
+        return new LinkedHashSet<>(Arrays.asList(card,head,peer));
+    }
+
+    boolean namesMatch(long card,String title){
+        for(long target:nameTargets(card))if(!name(target).equals(title))return false;
+        return true;
+    }
+
+    boolean nameEdited(long card){
+        for(long target:nameTargets(card))
+            if(!name(target).equals(originalLabels.get(cardKeys.get(target))))return true;
+        return false;
+    }
+
     private List<?> table(String name) throws IOException {
         return (List<?>)new Reader(rawTable(name)).read();
     }
@@ -325,30 +367,36 @@ final class MasterTable {
         title=title.trim();
         if(title.isEmpty()||title.length()>60||title.matches("(?s).*[<>『』\\p{Cntrl}].*"))
             throw new IllegalArgumentException("请输入 1–60 个字符的单行名称");
-        String old=name(card);
-        if(old.isEmpty())throw new IllegalArgumentException("找不到卡名记录");
-        if(old.equals(title))return;
-        Set<String> references=new HashSet<>();
-        for(Map.Entry<Long,Set<Long>> entry:links.entrySet()){
-            if(!entry.getValue().contains(card))continue;
-            boolean ambiguous=false;
-            for(long other:entry.getValue()){
-                if(other==card)continue;
-                if(name(other).equals(title))throw new IllegalArgumentException("关联效果引用了同名卡牌，请换一个名称");
-                if(name(other).equals(old))ambiguous=true;
-            }
-            if(ambiguous)continue;
-            references.add(descriptions.get(entry.getKey()));
-            references.addAll(skills.getOrDefault(entry.getKey(),Collections.emptyList()));
+        Set<Long> targets=nameTargets(card);
+        Set<String> aliases=new LinkedHashSet<>();
+        for(long target:targets){
+            String old=name(target);
+            if(old.isEmpty())throw new IllegalArgumentException("找不到卡名记录");
+            if(!old.equals(title))aliases.add(old);
         }
-        for(String reference:references){
-            List<Object> row=byLabel.get(reference);
+        if(aliases.isEmpty())return;
+        Map<String,Set<String>> references=new HashMap<>();
+        for(Map.Entry<Long,Set<Long>> entry:links.entrySet()){
+            if(Collections.disjoint(entry.getValue(),targets))continue;
+            Set<String> unique=new LinkedHashSet<>(aliases);
+            for(long other:entry.getValue()){
+                if(targets.contains(other))continue;
+                if(name(other).equals(title))throw new IllegalArgumentException("关联效果引用了同名卡牌，请换一个名称");
+                unique.remove(name(other));
+            }
+            if(unique.isEmpty())continue;
+            references.put(descriptions.get(entry.getKey()),unique);
+            for(String key:skills.getOrDefault(entry.getKey(),Collections.emptyList()))references.put(key,unique);
+        }
+        for(Map.Entry<String,Set<String>> reference:references.entrySet()){
+            List<Object> row=byLabel.get(reference.getKey());
             if(row==null)continue;
             String text=(String)row.get(1);
-            row.set(1,text.replace("『"+old+"』","『"+title+"』")
-                .replace("『<color=Keyword>"+old+"</color>』","『<color=Keyword>"+title+"</color>』"));
+            for(String old:reference.getValue())text=text.replace("『"+old+"』","『"+title+"』")
+                .replace("『<color=Keyword>"+old+"</color>』","『<color=Keyword>"+title+"</color>』");
+            row.set(1,text);
         }
-        byLabel.get(cardKeys.get(card)).set(1,title);
+        for(long target:targets)byLabel.get(cardKeys.get(target)).set(1,title);
         if(card==10734120){
             List<Object> summon=byLabel.get("ENT_107341200");
             if(summon!=null){
@@ -543,7 +591,9 @@ final class MasterTable {
         return arts;
     }
     MasterTable rebaseEditsOnto(MasterTable fresh,long restoredCard)throws IOException{
-        String excluded=cardKeys.get(restoredCard);for(long card:cardKeys.keySet())if(!Objects.equals(cardKeys.get(card),excluded)&&fresh.cardKeys.containsKey(card)&&!Objects.equals(name(card),originalLabels.get(cardKeys.get(card))))fresh.rename(card,name(card));
+        Set<String> excluded=new HashSet<>();
+        for(long target:nameTargets(restoredCard))excluded.add(cardKeys.get(target));
+        for(long card:cardKeys.keySet())if(!excluded.contains(cardKeys.get(card))&&fresh.cardKeys.containsKey(card)&&!Objects.equals(name(card),originalLabels.get(cardKeys.get(card))))fresh.rename(card,name(card));
         Set<Long> omitted=ownedFieldsFor(restoredCard);for(Map.Entry<Long,float[]> entry:changedResourceFields().entrySet())if(!omitted.contains(entry.getKey()))for(int state=0;state<3;state++)fresh.setResourceField(entry.getKey(),state,Arrays.copyOfRange(entry.getValue(),state*4,state*4+4));return fresh;
     }
     // Measure with the same serializers used for output, without retaining either

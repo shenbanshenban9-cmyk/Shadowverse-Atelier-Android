@@ -139,7 +139,7 @@ Copy-Item -LiteralPath "$root/assets/audio-licenses" -Destination $assets -Recur
 Copy-Item -LiteralPath "$root\assets\home.html" -Destination $assets -Force
 Copy-Item -LiteralPath "$root/assets/mods.html" -Destination $assets -Force
 foreach($asset in @("wallpaper.js","wallpaper.css","navigation.js","navigation.css")){Copy-Item -LiteralPath "$root/assets/$asset" -Destination $assets -Force}
-foreach($file in @('mods.css','mods.js','workshop.css','workshop.js','leaders.js','stage-preview.js','stage-preview.css')){Copy-Item -LiteralPath (Join-Path $shared "$file") -Destination $assets -Force}
+foreach($file in @('mods.css','mods.js','workshop.css','workshop.js','leaders.js','stage-preview.js','stage-preview.css','field-guide.js')){Copy-Item -LiteralPath (Join-Path $shared "$file") -Destination $assets -Force}
 foreach($page in @("library","detail","settings","background","guide","homes","leaders")){Copy-Item -LiteralPath "$root/assets/$page.html" -Destination $assets -Force}
 Copy-Item -LiteralPath (Join-Path $shared 'leader_entry.png') -Destination "$assets/leader_entry.png" -Force
 Copy-Item -LiteralPath (Join-Path $shared 'home_entry.webp') -Destination "$assets/cover-home.webp" -Force

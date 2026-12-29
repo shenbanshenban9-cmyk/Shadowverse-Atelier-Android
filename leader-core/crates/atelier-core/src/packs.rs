@@ -1,6 +1,7 @@
 //! Workshop ZIPs. A manifest addresses logical resources, never filesystem paths.
 mod android;
 mod export;
+pub mod voice_inventory;
 mod workshop_download;
 mod workshop_export;
 mod workshop_inbox;
@@ -407,7 +408,14 @@ pub fn execute_pack_transfer(
     let n = match action {
         PackAction::Export => export::write(
             ctx,
-            records(ctx, scope, single_card, false)?,
+            {
+                let mut rows=records(ctx,scope,single_card,false)?;
+                if scope.cards {
+                    let ids=selected(ctx,scope,single_card)?;
+                    voice_inventory::supplement(ctx,&mut rows,Some(&ids))?;
+                }
+                rows
+            },
             archive()?,
             None,
             &mut progress,
@@ -472,7 +480,7 @@ pub fn transfer_selection(
     if path.is_some() && scope.homes {
         home::recovery::ensure_exportable(ctx, Some(keys))?;
     }
-    let rows: Vec<_> = records(ctx, scope, None, false)?
+    let mut rows: Vec<_> = records(ctx, scope, None, false)?
         .into_iter()
         .filter(|r| keys.contains(&r.owner))
         .collect();
@@ -481,6 +489,7 @@ pub fn transfer_selection(
             return restore(ctx, rows, BTreeSet::from([n]), true, &mut |_, _| {});
         }
     }
+    if path.is_some() && scope.cards {voice_inventory::supplement(ctx,&mut rows,Some(keys))?;}
     ensure!(
         rows.iter()
             .map(|r| r.owner.clone())
@@ -538,7 +547,7 @@ pub fn installed(
         homes: true,
         stages: true,
     };
-    let rows = match only {
+    let mut rows = match only {
         Some(key) => {
             ensure!(
                 ["", "战场-", "主界面-"]
@@ -550,6 +559,8 @@ pub fn installed(
         }
         None => records(ctx, scope, None, false)?,
     };
+    let filter=only.map(|k|BTreeSet::from([k.to_owned()]));
+    voice_inventory::supplement(ctx,&mut rows,filter.as_ref())?;
     let mut out = installed_records(ctx, rows)?;
     if only.is_none_or(|k| k.starts_with("主界面-")) {
         for n in home::recovery::pending(ctx)? {
@@ -633,14 +644,10 @@ fn installed_records(
         if row.name == MASTER {
             labels = master_tags.remove(&row.owner).unwrap_or_default();
         } else {
-            if crate::transaction::files_equal(path, &row.backup)? {
+            if row.name.ends_with(".pck") && row.owner.parse::<i64>().is_ok() {
+                if voice_inventory::changes(ctx,&row.owner,&row.name)?.is_empty(){ continue; }
+            } else if crate::transaction::files_equal(path, &row.backup)? {
                 continue;
-            }
-            if row.name.ends_with(".pck") {
-                use atelier_audio::pck::media_slots;
-                if media_slots(&fs::read(path)?)? == media_slots(&fs::read(&row.backup)?)? {
-                    continue;
-                }
             }
             labels.insert(resource_tag(ctx, &row.owner, &row.name));
             observed.insert(row.name.clone(), Some(row.owner.clone()));

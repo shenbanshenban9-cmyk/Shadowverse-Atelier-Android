@@ -28,6 +28,24 @@ final class WorkshopVoicesTest {
             require(tracks.list().getJSONObject(1).getString("media").equals("4294967295"));
             require(tracks.list().getJSONObject(1).length()==2);
             require(Arrays.equals(WorkshopVoices.local(pack,entry,0),clip));
+            java.util.Map<Integer,String> editions=new java.util.LinkedHashMap<>();
+            editions.put(0,"base");editions.put(2,"alt");editions.put(4,"shared");
+            java.util.Map<String,java.util.List<Integer>> groups=WorkshopVoices.groupBanks(editions,
+                art->art.equals("alt")?"independent":"common");
+            require(groups.get("common").equals(Arrays.asList(0,4)));
+            require(groups.get("independent").equals(Arrays.asList(2)));
+            WorkshopVoices.Tracks byArt=new WorkshopVoices.Tracks();
+            byArt.addGroups(entry,groups.get("independent"));
+            byArt.addGroups(entry,groups.get("common"));
+            require(byArt.list().getJSONObject(0).getInt("variant")==2);
+            require(byArt.list().getJSONObject(1).getJSONArray("groups").length()==2);
+            JSONArray lookup=WorkshopVoices.index(root,groups,path->new FileInputStream(pack));
+            require(lookup.length()==2&&lookup.getJSONObject(1).getJSONArray("groups").getInt(0)==2);
+            JSONArray key=lookup.getJSONObject(0).getJSONArray("keys").getJSONArray(0);
+            require(key.getLong(0)==123&&key.getLong(1)==123);
+            require(WorkshopVoices.index(root,groups,path->{throw new IOException();}).length()==0);
+            require(WorkshopVoices.index(root,groups,path->new ByteArrayInputStream(new byte[9])).length()==0);
+            require(root.listFiles((dir,name)->name.startsWith("workshop-bank-")).length==0);
             denied(()->WorkshopVoices.local(pack,entry,1));
             File temp=Files.createTempDirectory(root.toPath(),"voice-banks-").toFile();
             AppliedResources store=new AppliedResources(temp);

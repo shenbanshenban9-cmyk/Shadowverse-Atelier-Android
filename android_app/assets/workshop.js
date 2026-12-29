@@ -64,7 +64,6 @@ window.cardWorkshop = (() => {
   }
 
   const labels = {before:'进化前', after:'进化后', header:'进化前', headerAfter:'进化后', emblem:'纹章', faith:'信仰'};
-  const extraPattern=/^(headerAfter|header|emblem|faith)([2-4]?)$/;
   function modTitle(card,originalName){
     const name=String(card.cardName||'').trim();
     const old=String(card.alias||originalName||'').trim();
@@ -1914,6 +1913,21 @@ window.cardWorkshop = (() => {
       const focus=changed.map(r=>r.art?refs.find(f=>String(f.before)===String(r.art))?.group:r.group).find(n=>n!=null)??rows.find(v=>v.changed)?.group??0;
       return {rows,focus};
     }
+    // Server "emblem" denotes the CRT path, not the mechanic. Resolve its
+    // art against the local master. Old "faith" keys are profile avatars.
+    function symbolRows(visuals,variants,item,local){
+      const rows=visuals.filter(v=>v.kind==='emblem'||v.kind==='faith')
+        .map(v=>({...v,group:v.variant||0,changed:local&&!!v.modified,url:local&&v.modified?v.current:v.original}));
+      for(const key of variants){
+        if(!/^emblem[2-4]?$/.test(key))continue;
+        const art=item.variantArt?.[key];
+        const row=art!=null?rows.find(v=>String(v.art)===String(art)):
+          rows.length===1&&variants.filter(k=>/^emblem[2-4]?$/.test(k)).length===1?rows[0]:null;
+        if(row){row.key=key;row.changed=true}
+      }
+      const changed=new Set(rows.filter(r=>r.changed).map(r=>r.kind));
+      return rows.filter(r=>changed.has(r.kind)&&(r.url||r.key));
+    }
     function voicePlayer(panel,item,tracks,local){
       if(!panel||!Array.isArray(tracks)||!tracks.length)return;
       const group=document.createElement('section');
@@ -2113,7 +2127,9 @@ window.cardWorkshop = (() => {
       }
       originalName=String(originalName||meta.name||currentName);
       onOriginalName?.(originalName);
-      const {rows:artRows,focus}=previewGroups(visuals,variants,item,meta,local);
+      const extras=symbolRows(visuals,variants,item,local);
+      const {rows:artRows,focus:artFocus}=previewGroups(visuals,variants,item,meta,local);
+      const focus=artRows.some(v=>v.changed)||artFocus?artFocus:extras.find(v=>v.changed)?.group??0;
       const faces=artRows.filter(v=>v.kind==='before'||v.kind==='after');
       const hasCover=item.preview&&!faces.some(v=>v.key)&&(item.hasCover||!variants.length);
       if((hasCover||local&&item.cover)&&!faces.some(v=>!v.group&&v.kind==='before'))faces.push({group:0,kind:'before'});
@@ -2181,18 +2197,6 @@ window.cardWorkshop = (() => {
       },'原卡 · ');
       if(selected)draw(selected);
       else stage.hidden=true;
-      const extras=[];
-      for(const key of variants){
-        const match=extraPattern.exec(key);
-        if(match&&!match[1].startsWith('header'))extras.push({kind:match[1],art:item.variantArt?.[key],key});
-      }
-      for(const v of visuals){
-        if(v.kind.startsWith('header')||!extraPattern.test(v.kind)||v.variant&&!v.modified)continue;
-        if((v.kind==='emblem'||v.kind==='faith')&&(!local||!v.modified))continue;
-        if(extras.some(e=>e.kind===v.kind&&(!e.art||e.art===v.art)))continue;
-        const url=local?v.current:v.original;
-        if(url)extras.push({kind:v.kind,art:v.art,url});
-      }
       const holder=viewRoot.querySelector('.supplements');
       for(const v of artRows)if(v.kind.startsWith('header'))extras.push({...v,url:local?v.current:v.original});
       showFields(holder,item,meta,local,visuals,variants,focus,artRows);
@@ -2205,17 +2209,26 @@ window.cardWorkshop = (() => {
         const block=group.lastChild;
         holder.append(group);
         const initial=rows.find(r=>r.changed)?.group??rows.find(r=>r.group===focus)?.group??rows[0].group;
-        if(types.length>1)artMenu(group.firstChild,'横幅画版',rows.map(r=>r.group),initial,banners);
+        artMenu(group.firstChild,title+'画版',rows.map(r=>r.group),initial,banners);
         banners(initial);
         function banners(variant){
          block.replaceChildren();
          for(const row of rows){
-          if(types.length>1&&row.group!==variant)continue;
-          const label=types.length>1?labels[row.kind]+'横幅':title;
+          if(row.group!==variant)continue;
+          const linked=types.length===1&&row.art&&!faces.some(f=>String(f.art)===String(row.art))&&!row.group&&faces.length;
+          const edition=types.length>1?'':(linked?'关联图标 '+row.art:artName(row.group))+(row.changed?'':' · 未改动');
+          const label=types.length>1?labels[row.kind]+'横幅':edition?edition+' · '+title:title;
           const btn=document.createElement('button');
           btn.type='button';
           btn.setAttribute('aria-label','放大查看'+label);
-          btn.innerHTML=(types.length>1?'<span>'+labels[row.kind]+'</span>':'')+'<img alt="'+label+'">';
+          if(types.length>1||edition){
+            const caption=document.createElement('span');
+            caption.textContent=types.length>1?labels[row.kind]:edition;
+            btn.append(caption);
+          }
+          const picture=document.createElement('img');
+          picture.alt=label;
+          btn.append(picture);
           const img=btn.querySelector('img');
           block.append(btn);
           btn.onclick=()=>{if(img.naturalWidth)zoomVisual(img,label)};
@@ -2224,7 +2237,7 @@ window.cardWorkshop = (() => {
             btn.disabled=true;btn.textContent=label+'暂不可用';
           };
           img.onerror=fail;
-          if(row.key)preview(item,row.key).then(url=>{if(alive())img.src=url}).catch(()=>{
+          if(row.key)preview(item,row.key).then(url=>{if(alive()&&btn.isConnected)img.src=url}).catch(()=>{
             if(!alive())return;
             btn.textContent=label+'加载失败，重试';
             btn.onclick=()=>showcase(host,item,local,onOriginalName);

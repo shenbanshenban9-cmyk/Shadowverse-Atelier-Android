@@ -35,6 +35,9 @@ final class HomeRecovery {
     }
     // The game uses unpadded base32 for illustration content IDs. Sound banks
     // are versioned independently and must use their own saved fingerprints.
+    static boolean matchesPicture(InputStream in,String expected)throws Exception{
+        return new Signature(in).content.equals(expected);
+    }
     private static String contentId(byte[] bytes){
         StringBuilder text=new StringBuilder();
         int bits=0,value=0;

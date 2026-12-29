@@ -36,10 +36,11 @@ final class WorkshopDisplay {
         else if(paths.contains(path+"_front")&&paths.contains(path+"_back"))append(kind,art,path+"_back",true);
         else append(kind,art,"Card/Materials/"+art+"_M",false);
     }
-    private void symbols(String art)throws JSONException{
-        if(art==null||!icons.add(art))return;
-        append("emblem",art,"Card/IconCrest/CRT_"+art,false);
-        append("faith",art,"UI/Emblem/utx_tex_em_"+art,false);
+    private Map<String,Integer> symbolTypes;
+    private Integer baseSymbol;
+    private void symbol(String art,Integer type)throws JSONException{
+        if(type==null||!icons.add(art))return;
+        append(type==7?"faith":"emblem",art,"Card/IconCrest/CRT_"+art,false);
     }
     private static boolean hasFace(Set<String> paths,String art){
         return paths.contains(FACE+art)||paths.contains("Card/Materials/"+art+"_M")||
@@ -82,7 +83,7 @@ final class WorkshopDisplay {
         if(after!=null)face("after",after);
         append("header",before,HEADER+before,false);
         if(after!=null)append("headerAfter",after,HEADER+after,false);
-        symbols(before);symbols(after);
+        symbol(before,symbolTypes.getOrDefault(before,baseSymbol));
         if(source!=null){
             JSONObject row=new JSONObject().put("group",group).put("art",before).put("before",before).put("after",after);
             coords(row,"values",before,source,false);
@@ -90,9 +91,11 @@ final class WorkshopDisplay {
             fields.put(row);
         }
     }
-    static JSONObject collect(Set<String> paths,String base,String evolved,Collection<String> linked,int type,int rarity,
+    static JSONObject collect(Set<String> paths,String base,String evolved,Map<String,Integer> kinds,int type,int rarity,
                               Collection<String> styles,Set<String> modified,Coordinates source)throws JSONException{
         WorkshopDisplay display=new WorkshopDisplay(paths,modified);
+        display.symbolTypes=kinds;
+        display.baseSymbol=kinds.get(base);
         String frame="";
         if(type>0&&type<FRAMES.length&&rarity>0&&rarity<RARITIES.length){
             String path="UI/Card2D/frame2d_"+FRAMES[type]+"_"+RARITIES[rarity];
@@ -121,7 +124,7 @@ final class WorkshopDisplay {
             display.group(pair.getKey(),before,after,type==1?source:null);
         }
         display.variant=0;
-        for(String art:linked)display.symbols(art);
+        for(Map.Entry<String,Integer> entry:kinds.entrySet())display.symbol(entry.getKey(),entry.getValue());
         JSONObject result=new JSONObject().put("frame",frame).put("visuals",display.visuals);
         if(source!=null&&type==1)result.put("fieldViews",display.fields).put("fieldFrames",display.frames);
         return result;

@@ -30,6 +30,18 @@ final class VoiceBankFile implements Closeable {
     }
     @Override public void close()throws IOException{input.close();}
 
+    /** Directory identifiers only. Standalone RIFF entries use their ID for both columns. */
+    long[][] previewKeys(int limit)throws IOException{
+        if(index.clips.size()>limit)throw new IOException("语音目录超出预览限制");
+        long[][] result=new long[index.clips.size()][2];
+        int i=0;
+        for(Entry clip:index.clips){
+            result[i][0]=clip.bank==null?clip.id:clip.bank.id;
+            result[i++][1]=clip.id;
+        }
+        return result;
+    }
+
     /** Cache adjacent table words instead of invoking a file read for every byte. */
     private static final class Reader implements VoiceBank.Words{
         private final RandomAccessFile in;

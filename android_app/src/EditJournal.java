@@ -56,6 +56,24 @@ final class EditJournal {
     synchronized int replay(MasterTable current,MasterTable original)throws Exception{
         return replay(read(),current,original);
     }
+    // Only on recovery or resuming a paused mod. A new, explicitly selected
+    // replacement can legitimately supersede the previously installed title.
+    static void checkTokenRecovery(JSONObject root,MasterTable current,MasterTable original)throws Exception{
+        JSONObject names=root.optJSONObject("names");
+        if(names==null)return;
+        for(Iterator<String> it=names.keys();it.hasNext();){
+            String key=it.next();long id=Long.parseLong(key);
+            Set<Long> targets=current.nameTargets(id);
+            if(targets.size()<2)continue;
+            String title=names.getString(key);
+            for(long target:targets){
+                String other=Long.toString(target),live=current.name(target);
+                if((names.has(other)&&!title.equals(names.getString(other)))||
+                    (!live.equals(title)&&!live.equals(original.name(target))))
+                    throw new IOException("衍生卡 "+target+" 有其他卡名修改，请先核对后再恢复");
+            }
+        }
+    }
     static int replay(JSONObject root,MasterTable current,MasterTable original)throws Exception{
         JSONObject names=section(root,"names"),fields=section(root,"fields"),homes=section(root,"homes");int count=0;
         for(Iterator<String> it=names.keys();it.hasNext();){String key=it.next();long card=Long.parseLong(key);if(current.cardKeys.containsKey(card)){current.rename(card,names.getString(key));count++;}}
@@ -66,7 +84,14 @@ final class EditJournal {
         for(Iterator<String> it=homes.keys();it.hasNext();){String key=it.next();long target=Long.parseLong(key),donor=Long.parseLong(homes.getString(key));if(current.homeNames.containsKey(target)&&original.homeNames.containsKey(donor)){current.setHomeMessages(target,original.homeMessages(donor));count++;}}
         return count;
     }
-    synchronized void removeCard(long card,Set<Long> resources)throws Exception{JSONObject root=read();section(root,"names").remove(Long.toString(card));JSONObject fields=section(root,"fields");for(long resource:resources)fields.remove(Long.toString(resource));write(root);}
+    synchronized void removeCard(long card,MasterTable master)throws Exception{
+        JSONObject root=read(),names=section(root,"names"),fields=section(root,"fields");
+        Set<String> labels=new HashSet<>();
+        for(long target:master.nameTargets(card))labels.add(master.cardKeys.get(target));
+        for(long id:master.cardKeys.keySet())if(labels.contains(master.cardKeys.get(id)))names.remove(Long.toString(id));
+        for(long resource:master.ownedFieldsFor(card))fields.remove(Long.toString(resource));
+        write(root);
+    }
     static void restore(JSONObject root,MasterTable current,MasterTable original)throws Exception{
         JSONObject names=section(root,"names"),fields=section(root,"fields"),homes=section(root,"homes");
         for(Iterator<String> it=names.keys();it.hasNext();){long card=Long.parseLong(it.next());if(current.cardKeys.containsKey(card)&&original.cardKeys.containsKey(card))current.rename(card,original.name(card));}

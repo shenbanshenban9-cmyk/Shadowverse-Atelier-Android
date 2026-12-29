@@ -23,7 +23,7 @@ final class CardDraft {
         for(long id:owners){
             if(!table.cardKeys.containsKey(id))continue;
             String title=table.name(id);
-            if(!Objects.equals(title,table.originalLabels.get(table.cardKeys.get(id))))names.put(Long.toString(id),title);
+            if(table.nameEdited(id))names.put(Long.toString(id),title);
             cards.put(Long.toString(id));
         }
         for(Map.Entry<Long,float[]> field:table.changedResourceFields().entrySet()){

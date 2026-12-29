@@ -14,13 +14,13 @@ public final class WorkshopPackageTest {
             "UI/Card2D/frame2d_follower_legend","UI/Card2D/frame2d_spell_gold",back,
             WorkshopDisplay.FACE+before+"_front","Card/Materials/"+after+"_M","Card/Header/log_"+before,
             "Card/Header/log_"+after,"Card/IconCrest/CRT_"+token,"UI/Emblem/utx_tex_em_"+token));
-        JSONObject display=WorkshopDisplay.collect(paths,before,after,java.util.Arrays.asList(token,token,before),1,4,java.util.Collections.emptyList(),null,null);
+        JSONObject display=WorkshopDisplay.collect(paths,before,after,java.util.Collections.singletonMap(token,7),1,4,java.util.Collections.emptyList(),null,null);
         WorkshopHttpTest.require(!display.has("fieldViews")&&!display.has("fieldFrames"));
         WorkshopHttpTest.require(display.getString("frame").endsWith("follower_legend"));
         JSONArray rows=display.getJSONArray("visuals");
-        WorkshopHttpTest.require(rows.length()==6);
+        WorkshopHttpTest.require(rows.length()==5);
         int n=0;
-        for(String kind:new String[]{"before","after","header","headerAfter","emblem","faith"}){
+        for(String kind:new String[]{"before","after","header","headerAfter","faith"}){
             JSONObject row=rows.getJSONObject(n++);
             WorkshopHttpTest.require(row.getString("kind").equals(kind));
             WorkshopHttpTest.require(row.getString("original").startsWith("https://atelier.invalid/original/"));
@@ -29,14 +29,14 @@ public final class WorkshopPackageTest {
         }
         WorkshopHttpTest.require(rows.getJSONObject(0).getString("current").endsWith(back+"?layers=1"));
         WorkshopHttpTest.require(rows.getJSONObject(1).getString("current").endsWith("Card/Materials/"+after+"_M"));
-        WorkshopHttpTest.require(rows.getJSONObject(5).getString("art").equals(token));
+        WorkshopHttpTest.require(rows.getJSONObject(4).getString("art").equals(token));
         paths.remove("Card/Materials/"+after+"_M");
         paths.add(WorkshopDisplay.FACE+before);
-        JSONObject spell=WorkshopDisplay.collect(paths,before,after,java.util.Collections.emptyList(),4,3,java.util.Collections.emptyList(),null,null);
+        JSONObject spell=WorkshopDisplay.collect(paths,before,after,java.util.Collections.emptyMap(),4,3,java.util.Collections.emptyList(),null,null);
         WorkshopHttpTest.require(spell.getString("frame").endsWith("spell_gold"));
         WorkshopHttpTest.require(spell.getJSONArray("visuals").length()==2);
         WorkshopHttpTest.require(spell.getJSONArray("visuals").getJSONObject(0).getString("current").endsWith(before));
-        JSONArray noArt=WorkshopDisplay.collect(paths,before,null,java.util.Collections.emptyList(),1,4,java.util.Collections.emptyList(),null,null).getJSONArray("visuals");
+        JSONArray noArt=WorkshopDisplay.collect(paths,before,null,java.util.Collections.emptyMap(),1,4,java.util.Collections.emptyList(),null,null).getJSONArray("visuals");
         WorkshopHttpTest.require(noArt.length()==3&&noArt.getJSONObject(2).getString("kind").equals("headerAfter"));
         paths.remove(WorkshopDisplay.FACE+before);
         for(String state:new String[]{"","evol_","super_evol_"})
@@ -46,7 +46,7 @@ public final class WorkshopPackageTest {
             paths.add("Card/Header/log_"+art);
         }
         java.util.Set<String> changed=new java.util.HashSet<>(java.util.Arrays.asList(WorkshopDisplay.FACE+before+"_front","Card/IconCrest/CRT_"+token));
-        JSONObject detail=WorkshopDisplay.collect(paths,before,after,java.util.Collections.singletonList(token),1,4,
+        JSONObject detail=WorkshopDisplay.collect(paths,before,after,java.util.Collections.singletonMap(token,5),1,4,
             java.util.Collections.singletonList("102441106"),changed,(art,original)->{
                 if("102441106".equals(art))return new float[12];
                 return new float[]{.6f,.7f,original?.1f:.2f,0,.5f,.6f,0,0,.4f,.5f,0,0};

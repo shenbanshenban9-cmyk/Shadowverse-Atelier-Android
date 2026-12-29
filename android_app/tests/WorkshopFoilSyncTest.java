@@ -41,6 +41,26 @@ public final class WorkshopFoilSyncTest {
         check(CardArtTargets.peers(faces,paths,split).isEmpty());
         check(CardArtTargets.peers(faces,paths,embedded).isEmpty());
         check(CardArtTargets.peers(faces,paths,prefix+"10").isEmpty());
+        String crest=CardArtTargets.CREST,avatar="UI/Emblem/utx_tex_em_";
+        Collections.addAll(paths,crest+original,avatar+original,crest+alt,avatar+alt,avatar+after,crest+"900000000");
+        Map<Long,Integer> types=new HashMap<>();
+        Map<Long,String> arts=new HashMap<>();
+        types.put(1L,1);arts.put(1L,original);
+        Map<String,Integer> kinds=CardArtTargets.symbolTypes(original,Collections.emptySet(),types,arts);
+        check(CardArtTargets.symbols(faces,kinds,paths).isEmpty());
+        types.put(2L,6);arts.put(2L,original);
+        types.put(3L,7);arts.put(3L,"900000000");
+        kinds=CardArtTargets.symbolTypes(original,Collections.emptySet(),types,arts);
+        Map<String,String> icons=CardArtTargets.symbols(faces,kinds,paths);
+        check(icons.size()==2);
+        check(icons.get(crest+alt).equals("异画 1 · 纹章"));
+        check(icons.get(crest+original).equals("原画 · 纹章"));
+        types.put(2L,7);
+        kinds=CardArtTargets.symbolTypes(original,Collections.singleton(3L),types,arts);
+        icons=CardArtTargets.symbols(faces,kinds,paths);
+        check(icons.size()==3&&icons.get(crest+alt).equals("异画 1 · 信仰"));
+        check(!icons.containsKey(avatar+after));
+        check(icons.get(crest+"900000000").startsWith("关联图标"));
         paths.remove(CardArtTargets.FACE+after);
         check(CardArtTargets.peers(faces,paths,evolved).isEmpty());
         Map<String,CardArtTargets.Target> spell=CardArtTargets.collect(original,evolved,false,

@@ -1,6 +1,6 @@
-# Android 1.3.1 构建与验证
+# Android 1.3.3.2 构建与验证
 
-包名为 `com.atelier.android`，版本码为 19，最低支持 Android 8.0。以下命令在 Windows 上的仓库根目录执行。只想安装应用的玩家请从 [GitHub Releases](https://github.com/shenbanshenban9-cmyk/Shadowverse-Atelier-Android/releases/latest) 下载已发布的 APK。
+包名为 `com.atelier.android`，版本码为 23，最低支持 Android 8.0。以下命令在 Windows 上的仓库根目录执行。只想安装应用的玩家请从 [GitHub Releases](https://github.com/shenbanshenban9-cmyk/Shadowverse-Atelier-Android/releases/latest) 下载已发布的 APK。
 
 ## 准备环境
 
@@ -31,7 +31,7 @@ $aliasName = 'atelier'
 pwsh -File android_app/build.ps1 -Sdk $sdk -Jdk $jdk -Go $go -SigningKeyAlias $aliasName
 ```
 
-产物为 `android-dist/Shadowverse-Atelier-Android-v1.3.1-test.apk`。回环地址指向安卓设备本机，在线功能需要另行提供测试服务。构建后从自己的签名库导出公开证书，核对测试包。
+产物为 `android-dist/Shadowverse-Atelier-Android-v1.3.3.2-test.apk`。回环地址指向安卓设备本机，在线功能需要另行提供测试服务。构建后从自己的签名库导出公开证书，核对测试包。
 
 ```powershell
 & "$jdk/bin/keytool.exe" -exportcert -keystore $env:ATELIER_ANDROID_KEYSTORE -alias $aliasName -storepass:env ATELIER_ANDROID_STORE_PASSWORD -file .work/test-signer.der
@@ -42,7 +42,7 @@ python -B android_app/tools/verify-release.py --sdk $sdk --jdk $jdk --channel lo
 ## 其他渠道与校验
 
 - 云测使用受信任的 HTTPS 测试地址、`-CloudTest` 和由 64 个小写十六进制字符组成的 `ATELIER_TEST_CODE`。如使用自有测试根证书，`ATELIER_WORKSHOP_CA` 指向仅含一张公开根证书的 PEM 文件。测试码会写入 APK，请勿公开分发云测包。产物在 `android-dist/cloud-test/`，验证时使用 `--channel cloud-test` 并保留构建时的环境。自签名测试包仍需传入 `--certificate $cert`。
-- 正式渠道使用 HTTPS 地址，省略 `-CloudTest` 并清空测试码和测试证书变量。校验器要求原始签名。下方命令仅验证已有的官方 1.3.1 安装包，不会上传文件。使用默认路径时，请把 APK、`SHA256-v1.3.1.txt` 和 `SHA256.txt` 同时放入 `android-dist/`，两份摘要的内容应相同。仅有官方 APK 时，可按下文指定文件路径校验。
+- 正式渠道使用 HTTPS 地址，省略 `-CloudTest` 并清空测试码和测试证书变量。校验器要求原始签名。下方命令仅验证已有的官方 1.3.3.2 安装包，不会上传文件。使用默认路径时，请把 APK、`SHA256-v1.3.3.2.txt` 和 `SHA256.txt` 同时放入 `android-dist/`，两份摘要的内容应相同。仅有官方 APK 时，可按下文指定文件路径校验。
 
 ```powershell
 $env:ATELIER_WORKSHOP_URL = 'https://svatelier.hyw.mom'

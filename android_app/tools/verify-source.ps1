@@ -36,7 +36,7 @@ if($CloudTest){
  $stream.Write($bytes,0,$bytes.Length)
  if($env:ATELIER_WORKSHOP_CA){Add-AtelierBuildInput 'cloud-test/workshop-root.crt' (Resolve-Path -LiteralPath $env:ATELIER_WORKSHOP_CA).Path}
 }
-$front=@('mods.css','mods.js','workshop.css','workshop.js','leaders.js','stage-preview.js','stage-preview.css','home_entry.webp','leader_entry.png','candidate.bin','lib/unitypy-1.25.4.dist-info/licenses/LICENSE')
+$front=@('mods.css','mods.js','workshop.css','workshop.js','leaders.js','stage-preview.js','stage-preview.css','field-guide.js','home_entry.webp','leader_entry.png','candidate.bin','lib/unitypy-1.25.4.dist-info/licenses/LICENSE')
 $front+=@('tile0.webp','tile1.webp','class_1223.skel','hero.atlas','hero.png','spine-player.min.css','spine-player.min.js','LICENSE') | ForEach-Object {"hero1223/$_"}
 foreach($file in $front){Add-AtelierBuildInput "shared/$file" "$shared/$file"}
 foreach($file in @('Cargo.toml','Cargo.lock','crates/atelier-web/Cargo.toml','crates/atelier-web/src/mobile.rs','crates/atelier-web/src/leader_view.rs')){

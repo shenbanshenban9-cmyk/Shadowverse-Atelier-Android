@@ -497,11 +497,14 @@ public final class MainActivity extends Activity {
         }
         for(String number:numbers){
             String title=number.equals(base)?"进化前":number.equals(evo)||prefix!=null&&number.equals(prefix+"01")?"进化后":"异画 "+number.substring(Math.max(0,number.length()-2));
-            String[] paths={"Assets/_Wizard2Resources/Card/Textures/"+number,"Card/Header/log_"+number,"Card/IconCrest/CRT_"+number,"UI/Emblem/utx_tex_em_"+number};
-            String[] kinds={"卡面","横幅","纹章","信仰"};
+            String[] paths={"Assets/_Wizard2Resources/Card/Textures/"+number,"Card/Header/log_"+number};
+            String[] kinds={"卡面","横幅"};
             for(int i=0;i<paths.length;i++)if(assets.containsKey(paths[i])){
                 choices.add(assets.get(paths[i]));labels.add(title+" · "+kinds[i]);
             }
+        }
+        for(Map.Entry<String,String> icon:cardSymbols(selected,cardArtwork(selected)).entrySet()){
+            choices.add(assets.get(icon.getKey()));labels.add(icon.getValue());
         }
         if(choices.isEmpty()){error(new IOException("此卡没有可独立替换的贴图"));return;}
         new AlertDialog.Builder(this).setTitle("选择要替换的贴图").setItems(labels.toArray(new String[0]),(dialog,which)->{
@@ -551,7 +554,8 @@ public final class MainActivity extends Activity {
         if(target.path.startsWith("Card/Header/")){
             Asset face=assets.get("Assets/_Wizard2Resources/Card/Textures/"+code);if(face!=null)faces.add(face);
         }else{
-            String group=code.matches("[0-9]+")&&code.length()>=2?code:base;
+            CardArtTargets.Target printing=cardArtwork(selected).get(code);
+            String group=printing!=null?printing.before:code.matches("[0-9]+")&&code.length()>=2?code:base;
             Asset before=assets.get("Assets/_Wizard2Resources/Card/Textures/"+group);if(before!=null)faces.add(before);
             if(master.types.getOrDefault(selected,0)==1){
                 String after=group.equals(base)?master.artwork.get(master.evolved.get(selected)):null;
@@ -782,6 +786,12 @@ public final class MainActivity extends Activity {
     private void indexStyleAlternates(){
         if(master==null)return;for(long card:master.styleArt.keySet()){String base=master.artwork.get(card);if(base==null)continue;for(String art:master.styleArt.get(card))if(!art.equals(base)&&(assets.containsKey("Assets/_Wizard2Resources/Card/Textures/"+art)||assets.containsKey("Card/Materials/"+art+"_M")))alternates.computeIfAbsent(base,k->new TreeSet<>()).add(art);}
     }
+    private Map<String,Integer> symbolTypes(MasterTable data,long card){
+        return CardArtTargets.symbolTypes(data.artwork.get(card),data.links.getOrDefault(card,Collections.emptySet()),data.types,data.artwork);
+    }
+    private Map<String,String> cardSymbols(long card,Map<String,CardArtTargets.Target> targets){
+        return CardArtTargets.symbols(targets,symbolTypes(master,card),assets.keySet());
+    }
     private Map<String,CardArtTargets.Target> cardArtwork(long card){
         return cardArtwork(master,card);
     }
@@ -910,10 +920,12 @@ public final class MainActivity extends Activity {
                     if(coords[i][0]<=0||coords[i][1]<=0)throw new IOException("异画取景范围无效");
                 }
                 byte[] key=assetKey();
+                Map<String,String> symbols=cardSymbols(card,cardArtwork(card));
                 for(int i=0;i<(follower?2:1);i++){
                     String src=i==0?alternate:Long.toString(Long.parseLong(alternate)+i);
                     String dst=prefix+String.format(Locale.ROOT,"%02d",i);
-                    for(String part:new String[]{"Assets/_Wizard2Resources/Card/Textures/","Card/Header/log_","Card/IconCrest/CRT_","UI/Emblem/utx_tex_em_"}){
+                    for(String part:new String[]{"Assets/_Wizard2Resources/Card/Textures/","Card/Header/log_",CardArtTargets.CREST}){
+                        if(part.equals(CardArtTargets.CREST)&&(!symbols.containsKey(part+src)||!symbols.containsKey(part+dst)))continue;
                         Asset donor=assets.get(part+src),target=assets.get(part+dst);
                         if(donor==null&&part.endsWith("Textures/"))donor=assets.get("Card/Materials/"+src+"_M");
                         if(target==null||donor==null){
@@ -1574,9 +1586,25 @@ public final class MainActivity extends Activity {
         Set<Long> remaining=new LinkedHashSet<>(pendingHomes);
         remaining.remove(id);pendingHomes=remaining;
     }
+    private boolean verifiedOriginal(Asset a,CardBackups originals)throws Exception{
+        boolean backed=originals.contains(a.hash);
+        if(!a.hash.matches("[A-Z2-7]{26}"))return backed;
+        if(backed)try(InputStream in=originals.open(a.hash)){
+            if(HomeRecovery.matchesPicture(in,a.hash))return true;
+        }
+        try(InputStream in=assetInput(a)){return HomeRecovery.matchesPicture(in,a.hash);}
+    }
     private byte[] originalResource(String name)throws Exception{
         Asset asset=assets.get(name);if(asset==null)throw new IOException("当前版本缺少资源："+name);
-        CardBackups backups=cardBackups();return backups.contains(asset.hash)?backups.read(asset.hash):readAsset(asset);
+        CardBackups backups=cardBackups();
+        if(!backups.contains(asset.hash))return readAsset(asset);
+        byte[] saved=backups.read(asset.hash);
+        if(name.startsWith(WorkshopDisplay.FACE)&&asset.hash.matches("[A-Z2-7]{26}")
+            &&!HomeRecovery.matchesPicture(new ByteArrayInputStream(saved),asset.hash)){
+            byte[] current=readAsset(asset);
+            if(HomeRecovery.matchesPicture(new ByteArrayInputStream(current),asset.hash))return current;
+        }
+        return saved;
     }
     private HomeResources.Source homeSource(){return new HomeResources.Source(){
         public byte[] original(String name)throws Exception{return originalResource(name);}
@@ -2253,7 +2281,8 @@ public final class MainActivity extends Activity {
         private JSONObject workshopAction(String requestId,String action,JSONObject p,String server,WorkshopHttp.Download job)throws Exception{
             if("recoverInventory".equals(action))return new JSONObject().put("count",recoverCardIndex());
             if("inventory".equals(action))return new JSONObject(modList());
-            if("display".equals(action))return workshopDisplay(p.optString("cardId"),p.optBoolean("light"));
+            if("display".equals(action))return workshopDisplay(p.optString("cardId"),p.optBoolean("light"),
+                p.optBoolean("local"),p.optBoolean("voiceIndex"));
             if("voice".equals(action))return workshopVoice(p,server);
             if("foil".equals(action))return workshopFoil(p,server);
             if("info".equals(action))return workshopInfo(server);
@@ -2347,6 +2376,7 @@ public final class MainActivity extends Activity {
                         if(!data.catalogGroups.containsKey(id)||data.modOwner(id)!=id)throw new IOException("模组状态已变化，请重新选择");
                         ids.add(id);
                     }
+                    Set<String> expectedVoices=verifyCardAudio(ids);
                     JSONObject info=WorkshopPackage.metadata(workshopInfo(server),p,keys,new JSONObject(readMods(ids)).getJSONArray("items"));
                     File tmp=File.createTempFile("workshop-",".zip",getCacheDir());
                     try{
@@ -2354,6 +2384,7 @@ public final class MainActivity extends Activity {
                         JSONObject pack=inspectMod(tmp);
                         verifyWorkshopOwners(pack,WorkshopPackage.verifyAll(tmp,pack,server,keys));
                         WorkshopPackage.verifyPublication(info,pack);
+                        WorkshopPackage.verifyVoiceSet(pack,expectedVoices);
                         if(data!=master||dirty||!workshopRegion().equals(server))throw new IOException("游戏资源已变化，请重新选择模组");
                         return new JSONObject(service.publish(info,tmp,p));
                     }finally{tmp.delete();}
@@ -2364,21 +2395,24 @@ public final class MainActivity extends Activity {
         private JSONObject workshopInfo(String server)throws Exception{
             return new JSONObject().put("platform","android").put("server",server).put("version",BuildInfo.VERSION);
         }
+        private Map<String,List<Integer>> workshopBanks(MasterTable data,long card){
+            String base=data.artwork.get(card);
+            Map<Integer,String> groups=WorkshopDisplay.groups(assets.keySet(),base,data.styleArt.getOrDefault(card,Collections.emptyList()));
+            return WorkshopVoices.groupBanks(groups,art->{
+                Asset asset=art.equals(base)?voiceAsset(card):voiceForId(data.artVoices.get(art));
+                return asset==null?null:asset.path;
+            });
+        }
         private WorkshopVoices.Tracks workshopTracks(JSONObject index,MasterTable data,long card,Set<String> modified)throws Exception{
             WorkshopVoices.Tracks tracks=new WorkshopVoices.Tracks();
             long owner=data.modOwner(card);
-            Map<String,Integer> groups=new HashMap<>();
-            int group=0;
-            for(Asset bank:cardVoices(card).values()){
-                if(bank!=null)groups.putIfAbsent(bank.path,group);
-                group++;
-            }
+            Map<String,List<Integer>> groups=workshopBanks(data,card);
             for(Iterator<String> it=index.keys();it.hasNext();){
                 String path=it.next();
                 JSONObject row=index.optJSONObject(path);
                 if(row==null||data.modOwner(row.optLong("owner"))!=owner)continue;
                 if(modified!=null)modified.add(path);
-                if(path.startsWith("sound/Android/d/"))tracks.add(row,groups.get(path));
+                if(path.startsWith("sound/Android/d/"))tracks.addGroups(row,groups.get(path));
             }
             return tracks;
         }
@@ -2435,7 +2469,7 @@ public final class MainActivity extends Activity {
             }catch(LinkageError e){throw new IOException("设备未能加载语音解码器",e);}
             finally{if(ogg!=null)ogg.delete();}
         }
-        private JSONObject workshopDisplay(String key,boolean light)throws Exception{
+        private JSONObject workshopDisplay(String key,boolean light,boolean local,boolean voiceIndex)throws Exception{
             if(!key.matches("[1-9][0-9]{7}"))throw new IOException("卡牌编号无效，请刷新列表");
             long id=Long.parseLong(key);
             MasterTable data=master;
@@ -2444,31 +2478,44 @@ public final class MainActivity extends Activity {
             int type=data.types.getOrDefault(id,0),rarity=data.rarities.getOrDefault(id,1);
             if(base==null||!data.cardKeys.containsKey(id)||type<1||type>4)
                 throw new IOException("当前游戏中未找到这张卡牌");
-            Set<String> linked=new TreeSet<>();
-            for(long related:data.links.getOrDefault(id,Collections.emptySet())){
-                String art=data.artwork.get(related);
-                if(art!=null)linked.add(art);
-            }
-            linked.addAll(alternates.getOrDefault(base,Collections.emptySortedSet()));
             org.json.JSONArray voices=null;
-            Set<String> modified=light?null:new HashSet<>();
-            if(!light){
+            Set<String> modified=light||!local?null:new HashSet<>();
+            if(!light&&local){
                 try{
                     voices=workshopTracks(new AppliedResources(channelFiles()).index(),data,id,modified).list();
                 }catch(Exception e){diagnostics.record("WARN","workshop-index",e.getMessage(),e);}
             }
             Map<Long,float[]> defaults=printedFields;
-            JSONObject result=WorkshopDisplay.collect(assets.keySet(),base,evolvedArt(id),linked,type,rarity,
+            JSONObject result=WorkshopDisplay.collect(assets.keySet(),base,evolvedArt(id),symbolTypes(data,id),type,rarity,
                 data.styleArt.getOrDefault(id,Collections.emptyList()),modified,
                 light?null:(art,original)->data.previewField(id,art,original?defaults:null));
             if(!light){
-                result.put("voices",voices==null?new org.json.JSONArray():voices);
+                if(local)result.put("voices",voices==null?new org.json.JSONArray():voices);
+                else if(voiceIndex)result.put("voiceIndex",WorkshopVoices.index(getCacheDir(),workshopBanks(data,id),path->{
+                    Asset bank=assets.get(path);
+                    if(bank==null)throw new FileNotFoundException();
+                    return assetInput(bank);
+                }));
                 CardBackups originals=cardBackups();
                 org.json.JSONArray visuals=result.getJSONArray("visuals");
                 for(int i=0;i<visuals.length();i++){
                     JSONObject v=visuals.getJSONObject(i);
                     Asset a=assets.get(v.optString("original").replace("https://atelier.invalid/original/","").split("[?]",2)[0]);
-                    v.put("hasBaseline",a!=null&&originals.contains(a.hash));
+                    boolean baseline=false;
+                    if(a!=null && !light && ("before".equals(v.optString("kind"))||"after".equals(v.optString("kind")))){
+                        try{
+                            baseline=verifiedOriginal(a,originals);
+                            if(baseline && a.path.endsWith("_back")){
+                                Asset front=assets.get(a.path.substring(0,a.path.length()-5)+"_front");
+                                baseline=front!=null && verifiedOriginal(front,originals);
+                            }
+                        }catch(Exception missing){baseline=false;}
+                    }
+                    v.put("hasBaseline",baseline);
+                    if(baseline){
+                        String url=v.getString("original");
+                        v.put("original",url+(url.contains("?")?"&":"?")+"verified=1");
+                    }
                 }
             }
             String name=data.name(id),original=printed(id);
@@ -2645,9 +2692,9 @@ public final class MainActivity extends Activity {
                         String number=target.art,currentBase=target.before;
                         if(!currentBase.equals(base))styles.put(number,new JSONObject().put("black",master.blackArt.contains(currentBase)).put("name",master.variantNames.get(currentBase)));
                         int imageState=target.state;String title=target.label;
-                        String[] paths={"Assets/_Wizard2Resources/Card/Textures/"+number,"Card/Header/log_"+number,"Card/IconCrest/CRT_"+number,"UI/Emblem/utx_tex_em_"+number};
+                        String[] paths={CardArtTargets.FACE+number,"Card/Header/log_"+number};
                         if(!assets.containsKey(paths[0])&&assets.containsKey("Card/Materials/"+number+"_M"))paths[0]="Card/Materials/"+number+"_M";
-                        String[] labels={"卡面","横幅 / 记牌器小图","纹章","信仰"};
+                        String[] labels={"卡面","横幅 / 记牌器小图"};
                         boolean layered=assets.containsKey(paths[0]+"_back")&&assets.containsKey(paths[0]+"_front");
                         if(layered)for(String role:new String[]{"back","front"})slots.put(new JSONObject().put("path",paths[0]+"_"+role).put("label",title+" · "+(role.equals("back")?"后景图层":"前景图层")).put("kind",0).put("art",number).put("state",imageState).put("layer",role));
                         for(int i=0;i<2;i++)if((i!=0||!layered)&&assets.containsKey(paths[i]))slots.put(new JSONObject()
@@ -2655,12 +2702,15 @@ public final class MainActivity extends Activity {
                             .put("foil",i==0&&assets.containsKey(premiumMaterial(number)))
                             .put("syncAvailable",i==0&&!CardArtTargets.peers(targets,assets.keySet(),number).isEmpty()));
                     }
+                    for(Map.Entry<String,String> icon:cardSymbols(selected,targets).entrySet()){
+                        String path=icon.getKey();
+                        String art=path.substring(CardArtTargets.CREST.length());
+                        Map<String,Integer> kinds=symbolTypes(master,selected);
+                        boolean faith=Integer.valueOf(7).equals(kinds.getOrDefault(art,kinds.get(master.artwork.get(selected))));
+                        slots.put(new JSONObject().put("path",path).put("label",icon.getValue())
+                            .put("kind",faith?3:2).put("art",art));
+                    }
                     data.put("styles",styles);
-                }
-                if(master!=null&&selected!=0)for(long linked:master.links.getOrDefault(selected,Collections.emptySet())){
-                    String art=master.artwork.get(linked);if(art==null||linked==selected)continue;
-                    String path="Card/IconCrest/CRT_"+art;
-                    if(assets.containsKey(path))slots.put(new JSONObject().put("path",path).put("label",(assets.containsKey("UI/Emblem/utx_tex_em_"+art)?"信仰":"纹章")+" "+master.name(linked)).put("kind",2).put("art",art));
                 }
                 data.put("rarity",master==null?1:master.rarities.getOrDefault(selected,1));data.put("slots",slots);
             }catch(Exception e){android.util.Log.e("Atelier","details",e);}
@@ -2898,7 +2948,7 @@ public final class MainActivity extends Activity {
                     boolean original=uri.getPath().startsWith("/original/")||"1".equals(uri.getQueryParameter("original")),frame=uri.getPath().startsWith("/frame/");
                     String name=uri.getPath().substring(uri.getPath().indexOf("/",1)+1);if(frame)name="Card/Frame/000/TexturesLow/"+name;Asset asset=assets.get(name);
                     if(asset==null)throw new IOException("未知贴图");
-                    File draft=original?null:staged.get(asset.hash);File cache=new File(getCacheDir(),"web-thumb-"+channelCacheTag()+asset.hash+"-"+(original?"original":draft==null?"0":Long.toString(draft.lastModified()))+".png");
+                    File draft=original?null:staged.get(asset.hash);File cache=new File(getCacheDir(),"web-thumb-"+channelCacheTag()+asset.hash+"-"+(original?("1".equals(uri.getQueryParameter("verified"))?"verified-original":"original"):draft==null?"0":Long.toString(draft.lastModified()))+".png");
                     synchronized(MainActivity.this){
                         if("1".equals(uri.getQueryParameter("layers")))return workshopLayers(asset,original);
                         if(cache.length()==0){
@@ -3112,7 +3162,7 @@ public final class MainActivity extends Activity {
             if(busy)return;
             try{
                 String next=name.getText().toString().trim();
-                if(next.equals(master.name(selected)))return;
+                if(master.namesMatch(selected,next))return;
                 master.rename(selected,next);changed.add(selected);dirty=true;saveCardDraft();
                 updateControls();showCards();showEditor();
                 ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(name.getWindowToken(),0);
@@ -3122,7 +3172,7 @@ public final class MainActivity extends Activity {
             if(busy)return;
             try{
                 String original=printed(selected);
-                if(!original.equals(master.name(selected))){master.rename(selected,original);recordFieldChange(selected);}
+                if(!master.namesMatch(selected,original)){master.rename(selected,original);recordFieldChange(selected);}
                 showEditor();
             }catch(Exception e){error(e);}
         }));
@@ -3132,8 +3182,8 @@ public final class MainActivity extends Activity {
         String[] faceIds={master.artwork.get(selected),master.artwork.get(master.evolved.get(selected))};
         for(int n=0;n<faceIds.length;n++){
             String faceId=faceIds[n];if(faceId==null)continue;
-            String[] paths={"Assets/_Wizard2Resources/Card/Textures/"+faceId,"Card/Header/log_"+faceId,"Card/IconCrest/CRT_"+faceId,"UI/Emblem/utx_tex_em_"+faceId};
-            String[] labels={"卡面","预览横幅 / 记牌器小图","纹章","信仰"};
+            String[] paths={"Assets/_Wizard2Resources/Card/Textures/"+faceId,"Card/Header/log_"+faceId};
+            String[] labels={"卡面","预览横幅 / 记牌器小图"};
             for(int k=0;k<paths.length;k++){
                 Asset asset=assets.get(paths[k]);if(asset==null)continue;
                 String label=(n==0?"进化前":"进化后")+" · "+labels[k];
@@ -3578,6 +3628,84 @@ public final class MainActivity extends Activity {
         }
         return result;
     }
+    // Reconcile only the selected owners. Compare track bytes, never infer changes
+    // from the PCK filename. A shared bank needs a unique owner or a stored binding.
+    private Set<String> verifyCardAudio(Set<Long> ids)throws Exception{
+        CardBackups originals=cardBackups();
+        Map<Long,Set<String>> bindings=originals.byOwner();
+        Map<String,Set<Long>> owners=new HashMap<>();
+        for(Map.Entry<Long,Set<String>> link:bindings.entrySet()){
+            if(link.getKey()<=0)continue;
+            long owner=master.modOwner(link.getKey());
+            for(String hash:link.getValue())owners.computeIfAbsent(hash,k->new HashSet<>()).add(owner);
+        }
+        Set<String> expected=new HashSet<>(),checked=new HashSet<>();
+        AppliedResources store=new AppliedResources(channelFiles());
+        JSONObject index=store.index();
+        PausedMods paused=new PausedMods(channelFiles());
+        boolean[] repaired={false};
+        store.recordBatch(batch->{
+            for(long id:ids){
+                if(id<=0||paused.folder(id).isDirectory())continue;
+                Map<String,Asset> banks=new LinkedHashMap<>();
+                for(Asset bank:cardVoices(id).values())if(bank!=null)banks.put(bank.path,bank);
+                Asset main=voiceAsset(id);if(main!=null)banks.put(main.path,main);
+                for(Asset bank:banks.values()){
+                    JSONObject row=index.optJSONObject(bank.path);
+                    Set<Long> bound=owners.getOrDefault(bank.hash,Collections.emptySet());
+                    if(row!=null && master.modOwner(row.optLong("owner"))!=id)continue;
+                    if(row==null&&!bound.contains(id))continue;
+                    if(!checked.add(bank.path))continue;
+                    if(row!=null && (!bank.hash.equals(row.optString("gameHash",bank.hash))||row.optLong("seed")!=bank.seed))
+                        throw new IOException("卡牌 "+id+" 的语音资源已更新，请核对后重新保存");
+                    File copy=File.createTempFile("voice-audit-",".pck",getCacheDir());
+                    try{
+                        try(InputStream in=assetInput(bank);OutputStream out=new FileOutputStream(copy)){
+                            byte[] buf=new byte[65536];int n,total=0;
+                            while((n=in.read(buf))!=-1){
+                                if((total+=n)>VoiceBankFile.LIMIT)throw new IOException("语音包过大");
+                                out.write(buf,0,n);
+                            }
+                        }
+                        String live=PausedMods.digest(new FileInputStream(copy));
+                        if(row!=null&&!live.equals(row.optString("sha256")))
+                            throw new IOException("卡牌 "+id+" 的游戏语音和保存记录不一致，请核对后重新保存");
+                        org.json.JSONArray recorded=row==null?null:row.optJSONArray("media");
+                        org.json.JSONArray media;
+                        if(originals.contains(bank.hash)){
+                            if(row!=null&&row.has("cardOriginal")&&!PausedMods.digest(originals.open(bank.hash)).equals(row.getString("cardOriginal")))
+                                throw new IOException("卡牌 "+id+" 的原始语音备份已变化");
+                            media=changedAudio(bank.path,copy);
+                        }else{
+                            if(recorded==null || recorded.length()==0)throw new IOException("卡牌 "+id+" 缺少原始语音和音轨记录，请重新保存");
+                            media=recorded;
+                        }
+                        Set<Long> changed=WorkshopPackage.trackIds(media);
+                        Set<Long> saved=WorkshopPackage.trackIds(recorded);
+                        if(!changed.containsAll(saved))throw new IOException("卡牌 "+id+" 的语音记录与实际改动不一致");
+                        if(changed.isEmpty())continue;
+                        if(row==null&&bound.size()!=1)throw new IOException("卡牌 "+id+" 共用语音包，无法确认归属，请重新保存");
+                        if(!changed.equals(saved)){
+                            recordApplied(store,batch,bank.path,bank.seed,id,new FileInputStream(copy),media);
+                            repaired[0]=true;
+                        }
+                        for(long track:changed)expected.add(WorkshopPackage.trackKey(""+id,bank.path,track));
+                    }finally{copy.delete();}
+                }
+            }
+            for(Iterator<String> it=index.keys();it.hasNext();){
+                String path=it.next();
+                if(!path.startsWith("sound/Android/d/")||checked.contains(path))continue;
+                JSONObject saved=index.optJSONObject(path);
+                if(saved==null||saved.optLong("owner")<=0)continue;
+                long owner=master.modOwner(saved.optLong("owner"));
+                if(ids.contains(owner)&&!paused.folder(owner).isDirectory())
+                    throw new IOException("卡牌 "+owner+" 的语音与当前资源不匹配，请先核对语音再投稿");
+            }
+        });
+        if(repaired[0]){workshopInventory.clear();refreshAppliedOwners();}
+        return expected;
+    }
     // Explicit local repair. Never take a live file as its own baseline or guess a shared bank.
     private int recoverCardIndex()throws Exception{
         if(master==null||dirty||!staged.isEmpty())throw new IOException("请先读取游戏并保存当前修改");
@@ -3592,7 +3720,9 @@ public final class MainActivity extends Activity {
             long id=e.getKey();
             if(id<=0||!master.cardKeys.containsKey(id))continue;
             long owner=master.modOwner(id);
-            Set<String> exact=CardArtTargets.resources(new HashSet<>(cardArtwork(id).keySet()),this::premiumMaterial);
+            Map<String,CardArtTargets.Target> targets=cardArtwork(id);
+            Set<String> exact=CardArtTargets.resources(targets.keySet(),this::premiumMaterial);
+            exact.addAll(cardSymbols(id,targets).keySet());
             for(Asset voice:cardVoices(id).values())if(voice!=null)exact.add(voice.path);
             Asset base=voiceAsset(id);
             if(base!=null)exact.add(base.path);
@@ -4149,6 +4279,7 @@ public final class MainActivity extends Activity {
             MasterTable current=new MasterTable(readAsset(byHash(resourceHash)));
             MasterTable original=new MasterTable(backups.read(resourceHash));
             if(restoreMaster)restoreRecordedEdits(oldEdits,current,original);
+            EditJournal.checkTokenRecovery(edits,current,original);
             int expected=0;
             for(String section:new String[]{"names","fields","homes"})if(edits.has(section))expected+=edits.getJSONObject(section).length();
             if(EditJournal.replay(edits,current,original)!=expected)
@@ -4348,9 +4479,11 @@ public final class MainActivity extends Activity {
         if(names!=null)for(Iterator<String> it=names.keys();it.hasNext();){
             String key=it.next();long id=Long.parseLong(key);
             if(!current.cardKeys.containsKey(id)||!original.cardKeys.containsKey(id))continue;
-            String live=current.name(id);
-            if(!Objects.equals(live,original.name(id))&&!Objects.equals(live,names.getString(key)))
-                throw new CardShelf.Conflict("卡名 "+key);
+            for(long target:current.nameTargets(id)){
+                String live=current.name(target);
+                if(!Objects.equals(live,original.name(target))&&!Objects.equals(live,names.getString(key)))
+                    throw new CardShelf.Conflict("卡名 "+target);
+            }
         }
         if(fields!=null)for(Iterator<String> it=fields.keys();it.hasNext();){
             String key=it.next();long id=Long.parseLong(key);
@@ -4516,7 +4649,7 @@ public final class MainActivity extends Activity {
                 }
                 try(InputStream in=new FileInputStream(localZip);OutputStream out=exportOutput(doc)){copy(in,out);}
                 applyGameZip(Uri.fromFile(localZip));
-                invalidateTextures(hashes);editJournal().removeCard(card,master.ownedFieldsFor(card));AppliedResources applied=new AppliedResources(channelFiles());for(String hash:hashes)if(!hash.equals(resourceHash))applied.remove(byHash(hash).path);
+                invalidateTextures(hashes);editJournal().removeCard(card,master);AppliedResources applied=new AppliedResources(channelFiles());for(String hash:hashes)if(!hash.equals(resourceHash))applied.remove(byHash(hash).path);
                 forgetWorkshop(master.modOwner(card));
                 runOnUiThread(()->{
                     master=draft;shelfWritten(card);refreshAppliedOwners();Set<String> remove=cardAssetHashes(card);remove.addAll(hashes);remove.remove(resourceHash);
@@ -5243,6 +5376,7 @@ public final class MainActivity extends Activity {
         }catch(Exception e){error(e);}
     }
     private void packPc(File file,Set<Long> ids)throws Exception{
+        verifyCardAudio(ids);
         packPortable(file,ids,null);
     }
     private JSONObject portableFoil(MasterTable data,long id,String name,JSONObject entry,byte[] bytes)throws Exception{
@@ -5293,8 +5427,10 @@ public final class MainActivity extends Activity {
                     if(fields!=null)for(Map.Entry<String,Long> e:master.exportFields(id,editedFields).entrySet()){
                         rows.put(new JSONObject().put("kind","field").put("id",id).put("art",e.getKey()).put("values",fields.getJSONArray(""+e.getValue())));
                     }
+                    Set<String> symbols=workshop==null?Collections.emptySet():cardSymbols(id,cardArtwork(id)).keySet();
                     for(Iterator<String> it=index.keys();it.hasNext();){
                         String name=it.next();JSONObject entry=index.getJSONObject(name);if(master.modOwner(entry.getLong("owner"))!=id)continue;
+                        if(workshop!=null&&(name.startsWith("UI/Emblem/")||name.startsWith("Card/IconCrest/")&&!symbols.contains(name)))continue;
                         File blob=applied.blob(entry);
                         if(workshop!=null&&name.startsWith("sound/Android/d/")){
                             try(InputStream in=new FileInputStream(blob)){
@@ -5792,6 +5928,7 @@ public final class MainActivity extends Activity {
                 byte[] bytes=readAsset(asset);
                 MasterTable next=new MasterTable(bytes),original=new MasterTable(backups.contains(asset.hash)?backups.read(asset.hash):bytes);
                 JSONObject journal=editJournal().read(),homes=journal.optJSONObject("homes");
+                EditJournal.checkTokenRecovery(journal,next,original);
                 AppliedResources applied=new AppliedResources(channelFiles());
                 JSONObject index=applied.index();
                 Set<Long> fixed=new LinkedHashSet<>(),failed=new LinkedHashSet<>();

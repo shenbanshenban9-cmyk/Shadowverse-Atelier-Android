@@ -36,6 +36,33 @@ final class CardArtTargets {
         return result;
     }
 
+    static final String CREST="Card/IconCrest/CRT_";
+    // Master types 5 and 6 are crests, 7 is faith. Both use battle textures.
+    // UI/Emblem is a separate player profile asset.
+    static Map<String,Integer> symbolTypes(String base,Set<Long> linked,Map<Long,Integer> types,Map<Long,String> arts){
+        Map<String,Integer> kinds=new TreeMap<>();
+        for(Map.Entry<Long,Integer> row:types.entrySet()){
+            int type=row.getValue();
+            if(type<5||type>7)continue;
+            String art=arts.get(row.getKey());
+            if(art!=null&&!art.isEmpty()&&(art.equals(base)||linked.contains(row.getKey())))kinds.put(art,type);
+        }
+        return kinds;
+    }
+    static Map<String,String> symbols(Map<String,Target> targets,Map<String,Integer> kinds,Set<String> paths){
+        Map<String,String> result=new LinkedHashMap<>();
+        if(targets.isEmpty())return result;
+        String base=targets.values().iterator().next().before;
+        for(Target t:targets.values())if(t.state==0)
+            addSymbol(result,paths,t.art,t.label.replace(" · 进化前",""),kinds.getOrDefault(t.art,kinds.get(base)));
+        for(Map.Entry<String,Integer> entry:kinds.entrySet())
+            addSymbol(result,paths,entry.getKey(),"关联图标 "+entry.getKey(),entry.getValue());
+        return result;
+    }
+    private static void addSymbol(Map<String,String> out,Set<String> paths,String art,String title,Integer type){
+        if(type!=null&&paths.contains(CREST+art))out.putIfAbsent(CREST+art,title+(type==7?" · 信仰":" · 纹章"));
+    }
+
     static boolean independent(Set<String> paths,String art){
         return paths.contains(FACE+art)&&!paths.contains(FACE+art+"_front")&&!paths.contains(FACE+art+"_back");
     }
@@ -44,6 +71,8 @@ final class CardArtTargets {
         Set<String> result=new HashSet<>();
         for(String art:arts){
             result.add(FACE+art);
+            result.add(CREST+art);
+            result.add("UI/Emblem/utx_tex_em_"+art); // Retain legacy restore support.
             result.add(FACE+art+"_front");
             result.add(FACE+art+"_back");
             result.add("Card/Header/log_"+art);

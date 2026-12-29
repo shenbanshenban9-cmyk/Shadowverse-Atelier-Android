@@ -173,7 +173,7 @@ def main():
    shared=ROOT.parent/'shared'
    if not shared.is_dir():shared=ROOT.parent/'rewrite-v1.2/desktop_app'
    assert cover==(shared/'leader_entry.png').read_bytes()
-   for file in ('mods.js','workshop.css','workshop.js','stage-preview.js','stage-preview.css'):
+   for file in ('mods.js','workshop.css','workshop.js','stage-preview.js','stage-preview.css','field-guide.js'):
     assert z.read('assets/'+file)==(shared/file).read_bytes(),file
   for page in ('home','library','detail','settings','guide','background','homes'):
    html=z.read('assets/'+page+'.html')

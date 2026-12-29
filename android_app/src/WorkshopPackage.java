@@ -127,6 +127,24 @@ final class WorkshopPackage {
     private static void require(boolean ok)throws IOException{
         if(!ok)throw new IOException("卡牌创意工坊模组的内容与清单不符");
     }
+    static Set<Long> trackIds(JSONArray media)throws Exception{
+        Set<Long> ids=new HashSet<>();
+        if(media!=null)for(int i=0;i<media.length();i++){
+            long n=media.getLong(i);
+            if(n<0||n>0xffffffffL||!ids.add(n))throw new IOException("重复或无效语音编号");
+        }
+        return ids;
+    }
+    static String trackKey(String owner,String name,long id){return owner+"|"+name+"|"+id;}
+    static void verifyVoiceSet(JSONObject pack,Set<String> expected)throws Exception{
+        Set<String> actual=new HashSet<>();JSONArray rows=pack.getJSONArray("resources");
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);
+            if("voice".equals(row.getString("kind"))&&!actual.add(trackKey(row.getString("owner"),row.getString("name"),row.getLong("media"))))
+                throw new IOException("语音音轨重复");
+        }
+        if(!actual.equals(expected))throw new IOException("语音清单与实际改动不一致，请检查卡牌后重试");
+    }
     static void verifyPublication(JSONObject info,JSONObject pack)throws Exception{
         JSONArray cards=info.optJSONArray("cards");
         if(cards==null)cards=new JSONArray().put(info);
