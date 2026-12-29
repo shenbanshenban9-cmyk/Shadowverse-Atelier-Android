@@ -374,6 +374,7 @@ final class WorkshopHttp {
             case "nickname":fields=new String[]{"nickname"};break;
             case "profile":fields=new String[]{"authorId"};break;
             case "follow":fields=new String[]{"authorId","state"};break;
+            case "presence":fields=new String[]{"state"};break;
             case "relations":fields=new String[]{"kind","page"};break;
             case "saveProfile":fields=new String[]{"nickname","signature","avatar"};break;
             case "status":case "claim":case "logout":fields=new String[0];break;
@@ -418,7 +419,7 @@ final class WorkshopHttp {
         String authorId=reading||follow?body.getString("authorId"):"";
         if((follow||!authorId.isEmpty())&&!authorId.matches("[0-9a-f]{32}"))
             throw new IOException("作者编号无效");
-        if(follow&&!body.getString("state").matches("[01]"))throw new IOException("关注状态无效");
+        if((follow||op.equals("presence"))&&!body.getString("state").matches("[01]"))throw new IOException("关注状态无效");
         if(relations&&(!body.getString("kind").matches("following|followers")||!body.getString("page").matches("[1-9][0-9]{0,6}")))
             throw new IOException("关注或粉丝列表参数无效");
         byte[] data=body.toString().getBytes("UTF-8");
@@ -430,6 +431,10 @@ final class WorkshopHttp {
             return guest.put("deleted",true);
         }
         if(saving||reading||follow)return profileReply(reply,authorId,follow?body.getString("state"):null);
+        if(op.equals("presence")){
+            if(!Boolean.TRUE.equals(reply.opt("ok")))throw new IOException("在线状态响应无效");
+            return new JSONObject().put("ok",true);
+        }
         if(relations)return relationsReply(reply,Integer.parseInt(body.getString("page")));
         if(op.equals("captcha"))return captchaReply(reply);
         if(op.equals("checkResetCode")){

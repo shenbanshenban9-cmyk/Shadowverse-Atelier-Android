@@ -67,6 +67,8 @@ final class WorkshopTransfer {
                 for(Map.Entry<String,String> e:plan.summons.entrySet())
                     if(!Long.valueOf(e.getKey()).equals(cards.get("10734120"))||!e.getValue().equals(plan.titles.get(e.getKey())))
                         throw new IOException("安卓端无法单独修改召唤物名称，已取消转换");
+                plan.result.publishedPlatform=pc?"pc":"android";
+                plan.result.publishedServer=from;
                 plan.result.finish(plan.changes,selection.receipt(cards));
             }
         }catch(JSONException e){throw new IOException("模组清单不完整或格式已变化",e);}

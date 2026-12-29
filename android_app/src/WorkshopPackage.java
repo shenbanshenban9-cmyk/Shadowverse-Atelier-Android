@@ -13,6 +13,7 @@ final class WorkshopPackage {
     private final ZipOutputStream out;
     private final JSONArray resources=new JSONArray();
     private final String server;
+    String publishedPlatform,publishedServer;
     private final Set<String> owners=new LinkedHashSet<>(),written=new HashSet<>();
     WorkshopPackage(ZipOutputStream out,long card,String server){
         this(out,Collections.singleton(card),server);
@@ -117,6 +118,7 @@ final class WorkshopPackage {
         JSONObject manifest=new JSONObject().put("format","atelier-android").put("schema",1).put("usb",1)
             .put("sourcePlatform","android").put("sourceServer",server).put("count",owners.size()).put("resources",ordered).put("edits",changes)
             .put("artFields",arts).put("fieldOwners",fieldOwners).put("warnings",new JSONArray()).put("workshop",true);
+        if(publishedPlatform!=null)manifest.put("publishedPlatform",publishedPlatform).put("publishedServer",publishedServer);
         if(receipt!=null)manifest.put("workshopReceipt",receipt);
         byte[] data=FoilRecipe.compactJson(manifest);
         if(data.length>4*1024*1024)throw new IOException("卡牌改动清单过大");
@@ -124,6 +126,30 @@ final class WorkshopPackage {
     }
     private static void require(boolean ok)throws IOException{
         if(!ok)throw new IOException("卡牌创意工坊模组的内容与清单不符");
+    }
+    static void verifyPublication(JSONObject info,JSONObject pack)throws Exception{
+        JSONArray cards=info.optJSONArray("cards");
+        if(cards==null)cards=new JSONArray().put(info);
+        Map<String,Set<String>> actual=new HashMap<>();
+        JSONObject fields=pack.optJSONObject("fieldOwners");
+        if(fields!=null)for(Iterator<String> it=fields.keys();it.hasNext();)
+            actual.computeIfAbsent(fields.getString(it.next()),k->new HashSet<>()).add("战场取景");
+        JSONArray resources=pack.getJSONArray("resources");
+        for(int i=0;i<resources.length();i++){
+            JSONObject row=resources.getJSONObject(i);
+            String kind=row.getString("kind");
+            String part="voice".equals(kind)?"语音":"foil".equals(kind)?"闪卡":WorkshopSelection.imagePart(row.getString("name"));
+            actual.computeIfAbsent(row.getString("owner"),k->new HashSet<>()).add(part);
+        }
+        for(int i=0;i<cards.length();i++){
+            JSONObject card=cards.getJSONObject(i);
+            String id=card.getString("cardId");JSONArray tags=card.getJSONArray("tags");
+            for(int n=0;n<tags.length();n++){
+                String part=tags.getString(n);
+                if(("语音".equals(part)||"卡面".equals(part)||"战场取景".equals(part))&&!actual.getOrDefault(id,Collections.emptySet()).contains(part))
+                    throw new IOException("卡牌 "+id+" 的"+part+"未能打包，请重新保存后再投稿");
+            }
+        }
     }
     static long verify(File file,JSONObject pack,String server,String expected)throws Exception{
         Set<String> owners=verifyAll(file,pack,server,expected.isEmpty()?null:Collections.singleton(expected));

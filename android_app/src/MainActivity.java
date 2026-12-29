@@ -337,7 +337,8 @@ public final class MainActivity extends Activity {
         return file==null?readAsset(asset):java.nio.file.Files.readAllBytes(file.toPath());
     }
     private Asset voiceAsset(long card){
-        return voiceForId(master.voices.get(card));
+        String id=master.voices.get(card);
+        return voiceForId(id==null||id.isEmpty()?"dx_"+card:id);
     }
     private Asset voiceForId(String id){
         if(id==null||id.isEmpty())return null;
@@ -424,6 +425,7 @@ public final class MainActivity extends Activity {
                 draft=File.createTempFile("voice-",".pck",getCacheDir());java.nio.file.Files.write(draft.toPath(),next);
                 File ready=draft;
                 runOnUiThread(()->{
+                    stagedVoiceOwners.put(asset.hash,owner);
                     File last=staged.put(asset.hash,ready);if(last!=null)last.delete();
                     busy=false;
                     boolean live=page!=null&&page==libraryWeb&&owner==selected&&bridge!=null&&asset==bridge.editingVoice&&bridge.voiceSource!=null;
@@ -447,6 +449,7 @@ public final class MainActivity extends Activity {
     private int selectedStage;
     private StageResources.Ref cachedSkyShader;
     private String cachedSkyHash="";
+    private final Map<String,Long> stagedVoiceOwners=new HashMap<>();
     private final Map<String,File> staged=new LinkedHashMap<>();
     private static class Asset extends LeaderEngine.Entry {
         Asset(String path,String hash,long seed){super(path,hash,seed);}
@@ -1357,7 +1360,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(()->{
                     master=disk;
                     for(File file:staged.values())file.delete();
-                    staged.clear();changed.clear();dirty=false;selected=0;saveCardDraft();
+                    staged.clear();stagedVoiceOwners.clear();changed.clear();dirty=false;selected=0;saveCardDraft();
                     indexStyleAlternates();
                     catalog=disk.catalogGroups.keySet().stream().sorted().mapToLong(Long::longValue).toArray();
                     busy=false;
@@ -1928,6 +1931,7 @@ public final class MainActivity extends Activity {
     private void shelfWritten(long owner){shelfWritten(owner,true);}
     private void shelfWritten(long owner,boolean refreshImage){
         workshopInventory.clear();
+        if(owner!=0&&master!=null)prefs().edit().putLong("modTime"+channelCacheTag()+master.modOwner(owner),System.currentTimeMillis()).apply();
         if(savedShelf==null||owner==0)return;
         long key=master.modOwner(owner);
         shelfEdits.add(key);
@@ -2005,6 +2009,47 @@ public final class MainActivity extends Activity {
             if(action.equals("apply"))confirmMod(file,keys);
             else if(action.equals("delete"))new AlertDialog.Builder(MainActivity.this).setMessage("删除此待导入包？").setNegativeButton("取消",null).setPositiveButton("删除",(a,b)->{if(file.delete())refreshInbox(false);else error(new IOException("删除失败"));}).show();
         }catch(Exception e){error(e);}});}
+        @JavascriptInterface public void inboxBatch(String raw,String action){
+            runOnUiThread(()->{try{
+                if(busy)return;
+                org.json.JSONArray jobs=new org.json.JSONArray(raw);
+                if(jobs.length()<2||jobs.length()>500)throw new IOException("请分批处理");
+                Set<String> ids=new HashSet<>(),selected=new HashSet<>();
+                List<File> files=new ArrayList<>();
+                String group=null;
+                for(int i=0;i<jobs.length();i++){
+                    JSONObject job=jobs.getJSONObject(i);
+                    String id=job.getString("id");File file=incoming(id);
+                    JSONObject pack=inspectMod(file);
+                    String source=pack.optString("publishedPlatform")+":"+pack.optString("publishedServer")+":"+pack.optString("sourceServer");
+                    if(!ids.add(id)||!pack.optBoolean("workshop")||group!=null&&!group.equals(source))
+                        throw new IOException("请重新选择同来源的工坊下载包");
+                    group=source;
+                    org.json.JSONArray keys=job.getJSONArray("keys");
+                    if(action.equals("apply"))for(int n=0;n<keys.length();n++)
+                        if(!selected.add(keys.getString(n)))throw new IOException("同一卡牌只能选择一个版本");
+                    files.add(file);
+                }
+                if(action.equals("delete"))new AlertDialog.Builder(MainActivity.this)
+                    .setMessage("删除所选的 "+files.size()+" 个完整下载包？包内全部项目都会移除。")
+                    .setNegativeButton("取消",null).setPositiveButton("删除",(d,b)->{
+                        if(busy)return;
+                        for(File f:files)if(!f.delete()){error(new IOException("删除失败，已停止"));break;}
+                        refreshInbox(false);
+                    }).show();
+                else if(action.equals("apply"))confirmNext(files,jobs,0);
+            }catch(Exception e){error(e);}});
+        }
+        private void confirmNext(List<File> files,org.json.JSONArray jobs,int pos){
+            if(pos==files.size()||busy){
+                if(pos==files.size())Toast.makeText(MainActivity.this,"已导入 "+pos+" 个下载包，重启游戏后生效",Toast.LENGTH_LONG).show();
+                refreshInbox(pos>0);return;
+            }
+            try{
+                confirmMod(files.get(pos),jobs.getJSONObject(pos).getJSONArray("keys").toString(),
+                    ()->confirmNext(files,jobs,pos+1), "第 "+(pos+1)+" / "+files.size()+" 包 · ");
+            }catch(Exception e){error(e);}
+        }
         @JavascriptInterface public int inboxCount(){try{return inbox().list((d,n)->n.endsWith(".zip")).length;}catch(Exception e){return 0;}}
         @JavascriptInterface public boolean paired(){return !pairedPc.isEmpty();}
         @JavascriptInterface public boolean usbReady(){return !usbLink.isEmpty();}
@@ -2137,7 +2182,7 @@ public final class MainActivity extends Activity {
             if(requestId==null||!requestId.matches("[0-9]{1,16}")||action==null)return;
             runOnUiThread(()->{
                 if(isDestroyed()||activeBridge!=this||!("mods".equals(screen)||"workshop".equals(screen)))return;
-                boolean transfer=action.equals("publish")||action.equals("resubmit")||action.equals("download");
+                boolean transfer=action.equals("recoverInventory")||action.equals("publish")||action.equals("resubmit")||action.equals("download");
                 if(transfer&&busy){workshopReply(requestId,workshopError("请等待当前操作完成"));return;}
                 WorkshopHttp.Download job;
                 try{
@@ -2206,6 +2251,7 @@ public final class MainActivity extends Activity {
             });
         }
         private JSONObject workshopAction(String requestId,String action,JSONObject p,String server,WorkshopHttp.Download job)throws Exception{
+            if("recoverInventory".equals(action))return new JSONObject().put("count",recoverCardIndex());
             if("inventory".equals(action))return new JSONObject(modList());
             if("display".equals(action))return workshopDisplay(p.optString("cardId"),p.optBoolean("light"));
             if("voice".equals(action))return workshopVoice(p,server);
@@ -2307,6 +2353,7 @@ public final class MainActivity extends Activity {
                         packPortable(tmp,ids,server);
                         JSONObject pack=inspectMod(tmp);
                         verifyWorkshopOwners(pack,WorkshopPackage.verifyAll(tmp,pack,server,keys));
+                        WorkshopPackage.verifyPublication(info,pack);
                         if(data!=master||dirty||!workshopRegion().equals(server))throw new IOException("游戏资源已变化，请重新选择模组");
                         return new JSONObject(service.publish(info,tmp,p));
                     }finally{tmp.delete();}
@@ -2414,7 +2461,16 @@ public final class MainActivity extends Activity {
             JSONObject result=WorkshopDisplay.collect(assets.keySet(),base,evolvedArt(id),linked,type,rarity,
                 data.styleArt.getOrDefault(id,Collections.emptyList()),modified,
                 light?null:(art,original)->data.previewField(id,art,original?defaults:null));
-            if(!light)result.put("voices",voices==null?new org.json.JSONArray():voices);
+            if(!light){
+                result.put("voices",voices==null?new org.json.JSONArray():voices);
+                CardBackups originals=cardBackups();
+                org.json.JSONArray visuals=result.getJSONArray("visuals");
+                for(int i=0;i<visuals.length();i++){
+                    JSONObject v=visuals.getJSONObject(i);
+                    Asset a=assets.get(v.optString("original").replace("https://atelier.invalid/original/","").split("[?]",2)[0]);
+                    v.put("hasBaseline",a!=null&&originals.contains(a.hash));
+                }
+            }
             String name=data.name(id),original=printed(id);
             if(data!=master)throw new IOException("游戏资源已变更，请刷新后重试");
             return result.put("cardId",key).put("name",name).put("originalName",original.isEmpty()?name:original)
@@ -3325,7 +3381,7 @@ public final class MainActivity extends Activity {
                 }
                 runOnUiThread(()->{
                     assets.clear();assets.putAll(found);resourceDependencies.clear();resourceDependencies.putAll(foundDependencies);indexAlternates();sourceTree=tree;loadedResourceIndex=indexFingerprint;persistentBackups=null;cachedSkyShader=null;cachedSkyHash=null;
-                    for(File f:staged.values())f.delete();staged.clear();
+                    for(File f:staged.values())f.delete();staged.clear();stagedVoiceOwners.clear();
                     if(loading!=null){loading.dismiss();loading=null;}
                     releaseShelf();modTarget=0;shelfState="";pendingHomes=Collections.emptySet();
                     master=loaded;printedNames=new HashMap<>();detectChanges(hash);indexStyleAlternates();resourceHash=hash;selected=0;page=0;dirty=false;changed.clear();refreshAppliedOwners();libraryState="";
@@ -3498,6 +3554,8 @@ public final class MainActivity extends Activity {
         for(long linked:master.links.getOrDefault(card,Collections.emptySet())){
             String number=master.artwork.get(linked);if(number!=null)art.add(number);
         }
+        Asset standardVoice=voiceAsset(card);
+        if(standardVoice!=null)result.add(standardVoice.hash);
         for(Asset voice:cardVoices(card).values())if(voice!=null)result.add(voice.hash);
         Set<String> exact=CardArtTargets.resources(art,this::premiumMaterial);
         String prefix=base==null?null:base.substring(0,base.length()-2);
@@ -3519,6 +3577,60 @@ public final class MainActivity extends Activity {
             }
         }
         return result;
+    }
+    // Explicit local repair. Never take a live file as its own baseline or guess a shared bank.
+    private int recoverCardIndex()throws Exception{
+        if(master==null||dirty||!staged.isEmpty())throw new IOException("请先读取游戏并保存当前修改");
+        CardBackups originals=cardBackups();
+        AppliedResources store=new AppliedResources(channelFiles());
+        JSONObject index=store.index();
+        PausedMods paused=new PausedMods(channelFiles());
+        Map<String,Asset> paths=new HashMap<>();
+        for(Asset asset:assets.values())paths.put(asset.hash,asset);
+        Map<String,Long> owners=new HashMap<>();
+        for(Map.Entry<Long,Set<String>> e:originals.byOwner().entrySet()){
+            long id=e.getKey();
+            if(id<=0||!master.cardKeys.containsKey(id))continue;
+            long owner=master.modOwner(id);
+            Set<String> exact=CardArtTargets.resources(new HashSet<>(cardArtwork(id).keySet()),this::premiumMaterial);
+            for(Asset voice:cardVoices(id).values())if(voice!=null)exact.add(voice.path);
+            Asset base=voiceAsset(id);
+            if(base!=null)exact.add(base.path);
+            for(String hash:e.getValue()){
+                Asset a=paths.get(hash);
+                if(a==null||!exact.contains(a.path)||hash.equals(resourceHash))continue;
+                owners.merge(hash,owner,(x,y)->x.equals(y)?x:0L);
+            }
+        }
+        int[] count={0};
+        store.recordBatch(batch->{
+            for(Map.Entry<String,Long> e:owners.entrySet()){
+                long owner=e.getValue();Asset a=paths.get(e.getKey());
+                if(owner==0||paused.folder(owner).isDirectory()||!originals.contains(a.hash))continue;
+                JSONObject row=index.optJSONObject(a.path);
+                boolean voice=a.path.startsWith("sound/Android/d/");
+                if(row!=null){
+                    long existing=master.modOwner(row.optLong("owner"));
+                    if(existing!=0&&(existing!=owner||!voice||row.optJSONArray("media")!=null&&row.optJSONArray("media").length()>0))continue;
+                    if(!a.hash.equals(row.optString("gameHash"))||row.optLong("seed")!=a.seed)continue;
+                }
+                String baseline=PausedMods.digest(originals.open(a.hash));
+                String live=PausedMods.digest(assetInput(a));
+                if(live.equals(baseline)||row!=null&&!live.equals(row.optString("sha256")))continue;
+                if(voice){
+                    File copy=File.createTempFile("voice-check-",".pck",getCacheDir());
+                    try{
+                        try(InputStream in=assetInput(a)){java.nio.file.Files.copy(in,copy.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
+                        org.json.JSONArray media=changedAudio(a.path,copy);
+                        if(media.length()==0||!live.equals(PausedMods.digest(new FileInputStream(copy))))continue;
+                        recordApplied(store,batch,a.path,a.seed,owner,new FileInputStream(copy),media);
+                    }finally{copy.delete();}
+                }else recordApplied(store,batch,a.path,a.seed,owner,assetInput(a),null);
+                count[0]++;
+            }
+        });
+        if(count[0]>0)refreshAppliedOwners();
+        return count[0];
     }
     private String backupBeforeExport(CardBackups backups,MasterTable data)throws Exception{
         // First-seen blobs are durable app data, never a cache and never overwritten by later exports.
@@ -4408,7 +4520,7 @@ public final class MainActivity extends Activity {
                 forgetWorkshop(master.modOwner(card));
                 runOnUiThread(()->{
                     master=draft;shelfWritten(card);refreshAppliedOwners();Set<String> remove=cardAssetHashes(card);remove.addAll(hashes);remove.remove(resourceHash);
-                    for(String hash:remove){File file=staged.remove(hash);if(file!=null)file.delete();}
+                    for(String hash:remove){File file=staged.remove(hash);stagedVoiceOwners.remove(hash);if(file!=null)file.delete();}
                     changed.remove(card);dirty=!staged.isEmpty()||master.labelsEdited()||master.fieldsEdited();saveCardDraft();
                     progress.dismiss();busy=false;updateControls();render();
                     new AlertDialog.Builder(this).setTitle("已恢复原卡牌数据").setMessage(filename+"\n\n已恢复原卡并清空草稿，请重启游戏。").setPositiveButton("确定",null).show();
@@ -4508,7 +4620,9 @@ public final class MainActivity extends Activity {
                             retireDetached(batch,previous);
                             for(Map.Entry<String,File> e:staged.entrySet()){
                                 Asset asset=byHash(e.getKey());long owner=0;
-                                for(long card:changed)if(cardAssetHashes(card).contains(asset.hash)){owner=card;break;}
+                                Long assigned=stagedVoiceOwners.get(asset.hash);
+                                if(assigned!=null&&changed.contains(assigned)&&cardAssetHashes(assigned).contains(asset.hash))owner=assigned;
+                                if(owner==0)for(long card:changed)if(cardAssetHashes(card).contains(asset.hash)){owner=card;break;}
                                 if(owner==0&&changed.isEmpty()&&selected>0&&cardAssetHashes(selected).contains(asset.hash))owner=selected;
                                 recordApplied(resources,batch,asset.path,asset.seed,owner,new FileInputStream(e.getValue()),null);
                                 times.putLong("modTime"+channelCacheTag()+owner,System.currentTimeMillis());
@@ -4523,7 +4637,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(()->{if(applied){master=committed;
                     if(changed.isEmpty())shelfWritten(selected,!staged.isEmpty());
                     else for(long owner:changed)shelfWritten(owner,!staged.isEmpty());
-                    for(File file:staged.values())file.delete();staged.clear();changed.clear();dirty=false;saveCardDraft();refreshAppliedOwners();if(screen.equals("cards"))render();}progress.setProgress(progress.getMax());progress.dismiss();busy=false;updateControls();new AlertDialog.Builder(this).setTitle(applied?"已备份并写入游戏":original?"已导出还原 ZIP":"已导出 MOD")
+                    for(File file:staged.values())file.delete();staged.clear();stagedVoiceOwners.clear();changed.clear();dirty=false;saveCardDraft();refreshAppliedOwners();if(screen.equals("cards"))render();}progress.setProgress(progress.getMax());progress.dismiss();busy=false;updateControls();new AlertDialog.Builder(this).setTitle(applied?"已备份并写入游戏":original?"已导出还原 ZIP":"已导出 MOD")
                     .setMessage(filename+(backupName==null?"":"\n\n原始文件已自动备份：\n"+backupName)+(applied?"\n\n重新启动游戏即可生效。":"\n\n按 ZIP 中的 dat 路径手动替换游戏文件。")).setPositiveButton("确定",null).show();});
             }catch(Exception e){
                 runOnUiThread(progress::dismiss);
@@ -4573,7 +4687,7 @@ public final class MainActivity extends Activity {
                 pendingHomes=Collections.emptySet();
                 applied.clear();editJournal().write(new JSONObject().put("schema",1));List<String> hashes=new ArrayList<>();for(String name:names)hashes.add(assets.get(name).hash);invalidateTextures(hashes);MasterTable updated=new MasterTable(restoredMaster);
                 forgetWorkshop(0);
-                runOnUiThread(()->{master=updated;for(File f:staged.values())f.delete();staged.clear();changed.clear();appliedOwners.clear();dirty=false;saveCardDraft();busy=false;updateControls();settingsDialog();new AlertDialog.Builder(this).setTitle("已还原所有更改").setMessage("当前版本原始资源已恢复，备份仍保留。重启游戏查看。").setPositiveButton("确定",null).show();});
+                runOnUiThread(()->{master=updated;for(File f:staged.values())f.delete();staged.clear();stagedVoiceOwners.clear();changed.clear();appliedOwners.clear();dirty=false;saveCardDraft();busy=false;updateControls();settingsDialog();new AlertDialog.Builder(this).setTitle("已还原所有更改").setMessage("当前版本原始资源已恢复，备份仍保留。重启游戏查看。").setPositiveButton("确定",null).show();});
             }catch(Exception e){runOnUiThread(()->{busy=false;error(e);});}finally{if(payload!=null)payload.delete();}});
         }).show();
     }
@@ -5006,13 +5120,16 @@ public final class MainActivity extends Activity {
                         x.put("id",-key).put("group","homes").put("name",homeName(-key)).put("cover","https://atelier.invalid/original/"+HomeResources.GALLERY+donor);
                     }
                 }
-                list.put(new JSONObject().put("id",token).put("workshop",m.optBoolean("workshop")).put("size",file.length()).put("time",file.lastModified()).put("count",m.getInt("count")).put("items",new org.json.JSONArray(cards.values())).put("warnings",m.optJSONArray("warnings")==null?new org.json.JSONArray():m.getJSONArray("warnings")));
+                list.put(new JSONObject().put("id",token).put("workshop",m.optBoolean("workshop"))
+                        .put("publishedPlatform",m.optString("publishedPlatform")).put("publishedServer",m.optString("publishedServer"))
+                        .put("targetServer",m.optString("sourceServer")).put("size",file.length()).put("time",file.lastModified()).put("count",m.getInt("count")).put("items",new org.json.JSONArray(cards.values())).put("warnings",m.optJSONArray("warnings")==null?new org.json.JSONArray():m.getJSONArray("warnings")));
             }
         }
         return new JSONObject().put("rows",list);
     }
     private void showInbox(){showWeb("mods.html","inbox");}
-    private void confirmMod(File file,String keys){
+    private void confirmMod(File file,String keys){confirmMod(file,keys,null,"");}
+    private void confirmMod(File file,String keys,Runnable next,String title){
         try{
             JSONObject full=inspectMod(file);
             IncomingSelection split=new IncomingSelection(full,keys);JSONObject m=split.selected;
@@ -5037,7 +5154,9 @@ public final class MainActivity extends Activity {
             }
             if(skipped!=null&&skipped.length()>0)msg.append("\n注意 · ").append(skipped.join("、"));
             msg.append("\n\n请先关闭游戏。确认后会备份并写入当前渠道的游戏资源。");
-            new AlertDialog.Builder(this).setTitle("确认导入").setMessage(msg).setNegativeButton("稍后",null)
+            new AlertDialog.Builder(this).setTitle(title+"确认导入").setMessage(msg)
+             .setOnCancelListener(d->{if(next!=null)refreshInbox(true);})
+             .setNegativeButton("稍后",(d,n)->{if(next!=null)refreshInbox(true);})
              .setPositiveButton("备份并导入",(d,n)->{
                 if(busy||dirty||master==null||gameReader==null){error(new IOException("请先连接 Shizuku、读取游戏并处理未保存草稿。文件仍在待导入。"));return;}
                 busy=true;updateControls();worker.execute(()->{File rest=null;try{
@@ -5051,11 +5170,11 @@ public final class MainActivity extends Activity {
                         if(plan.length()>0){
                             String result=applyLeaderPlan(plan);
                             runOnUiThread(()->{busy=false;updateControls();Toast.makeText(this,result,1).show();});
-                        }else importAndroidConfiguration(z,m,null,true);
+                        }else importAndroidConfiguration(z,m,null,true,next!=null);
                     }
                     if(rest!=null)java.nio.file.Files.move(rest.toPath(),file.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
                     else java.nio.file.Files.delete(file.toPath());
-                    runOnUiThread(()->refreshInbox(true));
+                    runOnUiThread(()->{if(next!=null)next.run();else refreshInbox(true);});
                 }
                     catch(Exception|OutOfMemoryError e){
                         Exception failure=e instanceof Exception?(Exception)e:new IOException("导入配置时应用内存不足，请分批导入。",e);
@@ -5375,9 +5494,9 @@ public final class MainActivity extends Activity {
         importAndroidConfiguration(zip,pack,null);
     }
     private void importAndroidConfiguration(ZipFile zip,JSONObject pack,ProgressDialog progress)throws Exception{
-        importAndroidConfiguration(zip,pack,progress,false);
+        importAndroidConfiguration(zip,pack,progress,false,false);
     }
-    private void importAndroidConfiguration(ZipFile zip,JSONObject pack,ProgressDialog progress,boolean fromInbox)throws Exception{
+    private void importAndroidConfiguration(ZipFile zip,JSONObject pack,ProgressDialog progress,boolean fromInbox,boolean queued)throws Exception{
         if(dirty||!staged.isEmpty())throw new IOException("尚有未写入的卡牌草稿。请先写入，或在卡牌详情导出配置并处理草稿后再导入。");
         importNotice(progress,"正在核对本机资源…");
         String index=loadedResourceIndex;
@@ -5583,9 +5702,13 @@ public final class MainActivity extends Activity {
                         long owner=owners.get(name);
                         if(LeaderEngine.id(owner)!=0)continue;
                         recordApplied(saved,batch,name,assets.get(name).seed,owner,new FileInputStream(e.getValue()),media.get(name));
-                        times.putLong(timeKey+owner,System.currentTimeMillis());
+                        times.putLong(timeKey+master.modOwner(owner),System.currentTimeMillis());
                     }
                 });
+                if(pack.optJSONObject("workshopReceipt")!=null){
+                    JSONObject items=pack.getJSONObject("workshopReceipt").getJSONObject("cards");
+                    for(Iterator<String> it=items.keys();it.hasNext();)times.putLong(timeKey+master.modOwner(Long.parseLong(it.next())),System.currentTimeMillis());
+                }
                 times.apply();
                 JSONObject journal=editJournal().read();for(String section:new String[]{"names","fields","homes","stages"}){JSONObject incoming=edits.optJSONObject(section);if(incoming==null)continue;JSONObject sectionData=journal.optJSONObject(section);if(sectionData==null){sectionData=new JSONObject();journal.put(section,sectionData);}for(Iterator<String> it=incoming.keys();it.hasNext();){String key=it.next();sectionData.put(key,incoming.get(key));}}
                 editJournal().write(journal);JSONObject stages=edits.optJSONObject("stages");if(stages!=null)for(Iterator<String> it=stages.keys();it.hasNext();){String id=it.next();String file="stages/"+id+".png";if(zip.getEntry(file)!=null)java.nio.file.Files.write(stageImageFile(Integer.parseInt(id)).toPath(),zipBytes(zip,file,16*1024*1024));}
@@ -5595,7 +5718,7 @@ public final class MainActivity extends Activity {
                     diagnostics.record("WARN","workshop","导入成功，记录模组版本失败",e);
                     runOnUiThread(()->Toast.makeText(this,"模组已导入，但无法保存版本，更新提醒可能不准确",Toast.LENGTH_LONG).show());
                 }
-                runOnUiThread(()->{master=updated;refreshAppliedOwners();busy=false;dirty=false;for(File f:staged.values())f.delete();staged.clear();changed.clear();updateControls();if(!fromInbox&&screen.equals("mods"))modPage();new AlertDialog.Builder(this).setTitle("已导入并写入游戏").setMessage(summary+"\n已校验 "+written.size()+" 个文件，请重启游戏查看。").setPositiveButton("确定",null).show();});
+                runOnUiThread(()->{master=updated;refreshAppliedOwners();busy=false;dirty=false;for(File f:staged.values())f.delete();staged.clear();stagedVoiceOwners.clear();changed.clear();updateControls();if(!fromInbox&&screen.equals("mods"))modPage();if(queued)return;new AlertDialog.Builder(this).setTitle("已导入并写入游戏").setMessage(summary+"\n已校验 "+written.size()+" 个文件，请重启游戏查看。").setPositiveButton("确定",null).show();});
             }catch(Exception|OutOfMemoryError failure){
                 diagnostics.record("ERROR","config","游戏已写入，本地记录保存未完成",failure);
                 runOnUiThread(()->{
